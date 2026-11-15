@@ -2,6 +2,7 @@
   "name": "personal-brain",
   "version": "0.9.0",
   "private": true,
+  "license": "MIT",
   "description": "Local dashboard of what you did with Claude Code: projects, knowledge, AI token/cost usage",
   "type": "module",
   "engines": {

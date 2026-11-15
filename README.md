@@ -284,3 +284,7 @@ docs/PLAN.md           plan and design decisions
 
 Open an issue at <https://github.com/hienct-fpt/personal-brain/issues>. Include the version (`brain version`), OS, Node.js version and any error log (`ingest-hook.log` / `server.log` in the install dir).
 Before sending, make sure the log contains no sensitive prompts or paths.
+
+## License
+
+[MIT](LICENSE) © 2026 hienct-fpt
