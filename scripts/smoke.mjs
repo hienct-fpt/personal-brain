@@ -60,6 +60,7 @@ ok('GET /api/status', status.status === 200 && 'ingesting' in (status.body ?? {}
 ok('status có app/pid/background', status.body?.app === 'personal-brain' && status.body?.pid === srv.pid && status.body?.background === false);
 
 const usage = await getJson('/api/usage?days=30');
+ok('GET /api/usage: efficiency có norm/overall/rows hợp lệ', usage.body?.efficiency && Array.isArray(usage.body.efficiency.rows) && usage.body.efficiency.rows.every((r) => r.project && r.cost > 0 && r.code >= 0) && (usage.body.efficiency.overall === null || usage.body.efficiency.overall.sessions >= 1));
 ok('GET /api/usage', usage.status === 200 && usage.body?.totals && Array.isArray(usage.body?.daily) && Array.isArray(usage.body?.bySource));
 
 const ins = await getJson('/api/insights?days=30');
@@ -75,6 +76,9 @@ const name = projects.body?.[0]?.project;
 if (name) {
   const p = await getJson(`/api/project?name=${encodeURIComponent(name)}`);
   ok('GET /api/project', p.status === 200 && Array.isArray(p.body?.sessions), name);
+  ok('GET /api/project: session có lines_code / lines_doc / lines_other', p.body?.sessions?.every((s) => 'lines_code' in s && 'lines_doc' in s && 'lines_other' in s));
+  ok('GET /api/project: norm null hoặc có P25 ≤ P50 ≤ P75', p.body?.norm === null || (p.body?.norm?.n >= 4 && ['usdPerK', 'hPerK'].every((k) => p.body.norm[k].p25 <= p.body.norm[k].p50 && p.body.norm[k].p50 <= p.body.norm[k].p75)));
+  ok('GET /api/project: session có active_ms ≥ 0', p.body?.sessions?.every((s) => s.active_ms >= 0));
   const a = await getJson(`/api/activity?name=${encodeURIComponent(name)}`);
   ok('GET /api/activity', a.status === 200 && Array.isArray(a.body));
 } else console.log('- bỏ qua /api/project, /api/activity (DB chưa có project — chạy `npm run ingest`)');
@@ -91,6 +95,61 @@ ok('GET /api/extension path lạ → 404', (await getJson('/api/extension?path=C
 
 const kitApi = await getJson('/api/kit');
 ok('GET /api/kit', kitApi.status === 200 && kitApi.body?.length >= 9 && kitApi.body.every((x) => x.name && x.kind && x.description && !('src' in x)), `${kitApi.body?.length ?? 0} mẫu`);
+
+// Dashboard in every language: run the page script against a fake DOM + this server, render every page, and check that
+// nothing throws and no string is missing from the dictionary (t.missing is filled when a non-vi language lacks an entry).
+{
+  const vm = await import('node:vm');
+  const { readFileSync } = await import('node:fs');
+  const { dictFor, LANGS } = await import('../src/core/i18n.mjs');
+  const page = readFileSync(join(root, 'src', 'public', 'index.html'), 'utf8');
+  const script = page.slice(page.indexOf('<script>') + 8, page.lastIndexOf('</script>'));
+  const VN = /[ạảãàáâậầấẩẫăắằẳẵặẹẻẽèéêếềểễệỉĩịọỏõòóôộồốổỗơớờởỡợụủũùúưựừứửữỳỵỷỹđíìý]/i;
+  const cmp = {};
+  for (const lang of Object.keys(LANGS)) {
+    const els = new Map();
+    const mk = () => ({ innerHTML: '', textContent: '', value: '', style: {}, dataset: {}, childNodes: [], clientWidth: 700, offsetWidth: 100, disabled: false,
+      classList: { toggle() {}, add() {}, remove() {} }, querySelectorAll: () => [], addEventListener() {}, setAttribute() {}, getAttribute: () => '', showModal() {}, close() {} });
+    const el = (sel) => els.get(sel) ?? (els.set(sel, { ...mk(), querySelector: el }), els.get(sel));
+    const ctx = vm.createContext({ document: { querySelector: el, querySelectorAll: () => [], documentElement: { lang: '' } }, location: { hash: '', reload() {} },
+      fetch: async (p, o) => { const u = p.startsWith('/') ? base + p : p; try { return await fetch(u, o); } catch { await new Promise((r) => setTimeout(r, 300)); return fetch(u, o); } }, console, setInterval: () => 0, clearTimeout() {}, setTimeout: () => 0, addEventListener() {}, innerWidth: 1200,
+      getComputedStyle: () => ({ getPropertyValue: () => "" }), alert() {}, confirm: () => false, URL });
+    vm.runInContext(script.replace('__LANG__', lang).replace('__I18N__', () => JSON.stringify(dictFor(lang))), ctx);
+    const pages = ['#/projects', '#/usage', '#/tips', '#/extensions', '#/settings', '#/search/test', ...(name ? [`#/projects/${encodeURIComponent(name)}`] : [])];
+    let bad = '', empty = 0, vn = 0;
+    for (const h of pages) {
+      ctx.location.hash = h;
+      await vm.runInContext('route()', ctx);
+      const out = el('#app').innerHTML;
+      if (!out || /class="card empty">(Lỗi|Error|エラー):/.test(out)) bad += ` ${h} → ${out.replace(/<[^>]*>/g, '').trim().slice(0, 100)}`;
+      if (lang !== 'vi') vn += (out.match(/<(?:h2|th|button|small)[^>]*>[^<]*/g) ?? []).filter((s) => VN.test(s.replace(/^<[^>]*>/, ''))).length;
+    }
+    const missing = [...(vm.runInContext('t.missing', ctx) ?? [])];
+    cmp[lang] = { bad, missing };
+    ok(`Dashboard ${lang}: vẽ đủ ${pages.length} trang, không lỗi`, !bad, bad.trim());
+    if (lang !== 'vi') ok(`Dashboard ${lang}: không thiếu chuỗi dịch khi render`, missing.length === 0, missing.slice(0, 3).join(' | '));
+  }
+}
+
+// Switching language through the API: page + tips + errors follow it, AI summary language follows it, bad values are refused. Restores vi.
+{
+  const postLang = (b) => fetch(`${base}/api/settings`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-brain': '1' }, body: JSON.stringify(b) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+  const VNL = /[ạảãàáâậầấẩẫăắằẳẵặẹẻẽèéêếềểễệỉĩịọỏõòóôộồốổỗơớờởỡợụủũùúưựừứửữỳỵỷỹđíìý]/i;
+  ok('POST uiLang lạ → 400', (await postLang({ uiLang: 'xx' })).status === 400);
+  try {
+    for (const [lang, aiLang] of [['en', 'English'], ['ja', '日本語']]) {
+      const r = await postLang({ uiLang: lang });
+      const pageHtml = await (await fetch(base + '/')).text();
+      ok(`Đổi sang ${lang}: trang nhận ngôn ngữ + từ điển`, r.status === 200 && r.body?.language === aiLang && pageHtml.includes(`const LANG = '${lang}'`) && pageHtml.includes('"📁 Dự án"') && !pageHtml.includes('__I18N__'));
+      const tipsL = await getJson('/api/insights?days=0');
+      ok(`Đổi sang ${lang}: gợi ý tối ưu đã dịch`, tipsL.body?.tips?.every((t) => !VNL.test(t.title + t.detail + t.actions.join(''))), tipsL.body?.tips?.map((t) => t.title).slice(0, 2).join(' | '));
+      const err = await getJson('/api/extension?path=nope');
+      ok(`Đổi sang ${lang}: thông báo lỗi API đã dịch`, err.status === 404 && !VNL.test(err.body?.error), err.body?.error);
+    }
+  } finally { await postLang({ uiLang: 'vi' }); }
+  const back = await (await fetch(base + '/')).text();
+  ok('Quay lại vi: trang không còn từ điển', back.includes("const LANG = 'vi'") && back.includes('const I18N = {}'));
+}
 
 // Skill health + candidates: API shape, then the logic on a synthetic in-memory DB.
 const skApi = await getJson('/api/skills?days=0');
@@ -190,6 +249,15 @@ ok('GET /api/skills', skApi.status === 200 && Array.isArray(skApi.body?.skills) 
   ok('brain kit remove giữ file đã sửa', rm.status === 0 && existsSync(join(dot, 'commands', 'recap.md')) && !existsSync(join(dot, 'agents', 'code-reviewer.md')));
   ok('brain kit tên lạ → exit 1', kit('add', 'khong-co').status === 1);
   rmSync(tmp, { recursive: true, force: true });
+}
+
+// Lines added per Edit/Write call, split code / doc / other by file extension.
+{
+  const { fileKind, addedLines } = await import('../src/ingest/ingest.mjs');
+  ok('fileKind: code / doc / other', fileKind('C:/x/a.mjs') === 'code' && fileKind('C:/x/README.md') === 'doc' && fileKind('C:/x/pic.png') === 'other' && fileKind('a.SQLRPGLE') === 'code');
+  ok('addedLines: Write đếm cả nội dung, bỏ \\n cuối', addedLines('Write', { content: 'a\nb\nc\n' }) === 3 && addedLines('Write', { content: '' }) === 0);
+  ok('addedLines: Edit đếm new_string, MultiEdit cộng các edit', addedLines('Edit', { old_string: 'x\ny', new_string: 'x' }) === 1
+    && addedLines('MultiEdit', { edits: [{ new_string: 'a\nb' }, { new_string: 'c' }] }) === 3 && addedLines('Read', {}) === 0);
 }
 
 // GitHub Copilot parsers against tiny synthetic fixtures (CLI events.jsonl + VS Code chat mutation log).

@@ -49,7 +49,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   lines_added INTEGER, lines_removed INTEGER,
   tools TEXT, files_edited TEXT,             -- JSON
   tool_errors INTEGER, subagents INTEGER,
-  source TEXT);                              -- claude (NULL) | copilot-cli | copilot-vscode
+  source TEXT,                               -- claude (NULL) | copilot-cli | copilot-vscode
+  lines_code INTEGER, lines_doc INTEGER, lines_other INTEGER);  -- lines added by Edit/Write calls, by file type (NULL = not measured)
 CREATE INDEX IF NOT EXISTS ix_sessions_project ON sessions(project, started_at);
 
 CREATE TABLE IF NOT EXISTS prompts (
@@ -109,6 +110,7 @@ export function openDb() {
   if (!cols.has('tool_errors')) db.exec('ALTER TABLE sessions ADD COLUMN tool_errors INTEGER');
   if (!cols.has('subagents')) db.exec('ALTER TABLE sessions ADD COLUMN subagents INTEGER');
   if (!cols.has('source')) db.exec('ALTER TABLE sessions ADD COLUMN source TEXT');
+  for (const c of ['lines_code', 'lines_doc', 'lines_other']) if (!cols.has(c)) db.exec(`ALTER TABLE sessions ADD COLUMN ${c} INTEGER`);
   // memory-file frontmatter type: user | feedback | project | reference (NULL = not declared)
   const kcols = new Set(db.prepare('PRAGMA table_info(knowledge)').all().map((c) => c.name));
   if (!kcols.has('type')) db.exec('ALTER TABLE knowledge ADD COLUMN type TEXT');

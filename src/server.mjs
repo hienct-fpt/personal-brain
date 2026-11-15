@@ -11,6 +11,7 @@ import { search as ftsSearch, ensureSearchIndex, extensionsOverview, profile } f
 import { listKit, installSkillText, removeSkillFolder, targetDir } from './kit.mjs';
 import { normPrompt, isNoisePrompt, skillHealth, skillCandidates } from './query/skills.mjs';
 import { draftSkill } from './ai/draft-skill.mjs';
+import { tr, getLang, setLang, dictFor, LANGS } from './core/i18n.mjs';
 import { summarizeProject, NoApiKeyError, EFFORTS, aiConfig, activeProvider } from './ai/summarize.mjs';
 
 const cfg = loadConfig();
@@ -35,6 +36,7 @@ const get = (sql, ...a) => db.prepare(sql).get(...a);
 const sinceMs = (days) => (days > 0 ? Date.now() - days * 86400e3 : 0);
 // One name per model across sources: "copilot/claude-opus-5.5", "claude-opus-5-5" → "opus-5-5"
 const MODEL = "REPLACE(REPLACE(REPLACE(model, 'copilot/', ''), 'claude-', ''), '.', '-')";
+const ACTIVE_GAP_MS = 30 * 60000;
 const sinceDay = (days) => (days > 0 ? localDay(sinceMs(days)) : '0000');
 
 function usage(days) {
@@ -47,7 +49,7 @@ function usage(days) {
     COALESCE(SUM(tool_errors),0) tool_errors, COALESCE(SUM(subagents),0) subagents
     FROM sessions WHERE ended_at >= ?`, sinceMs(days));
   return {
-    totals, sessions: sess,
+    totals, sessions: sess, efficiency: efficiency(days),
     daily: all(`SELECT day, ${MODEL} model, SUM(cost_usd) cost, SUM(input+output+cache_read+cache_write) tokens, SUM(output) output
       FROM usage WHERE day >= ? GROUP BY day, 2 ORDER BY day`, d),
     byModel: all(`SELECT ${MODEL} model, SUM(cost_usd) cost, SUM(input) input, SUM(output) output, SUM(cache_read) cache_read,
@@ -127,12 +129,50 @@ function projects() {
   return rows.sort((a, b) => (b.last_active ?? 0) - (a.last_active ?? 0));
 }
 
+const quantile = (xs, q) => { const a = [...xs].sort((x, y) => x - y), i = (a.length - 1) * q, lo = Math.floor(i); return a[lo] + (a[Math.ceil(i)] - a[lo]) * (i - lo); };
+
+// Per project: totals over sessions whose lines were measured (Claude Code), with active time = sum of gaps between API calls ≤ ACTIVE_GAP_MS.
+function effRows(since) {
+  return all(`SELECT s.project, COUNT(*) sessions, SUM(s.cost_usd) cost, SUM(s.lines_code) code, SUM(s.lines_doc) doc, SUM(s.lines_other) other,
+      SUM(a.ms) ms, SUM(s.lines_added) added, SUM(s.lines_removed) removed, SUM(s.tool_errors) errs, SUM(s.n_turns) turns FROM sessions s
+    JOIN (SELECT session_id, SUM(CASE WHEN g <= ? THEN g ELSE 0 END) ms FROM (
+      SELECT session_id, ts - LAG(ts) OVER (PARTITION BY session_id ORDER BY ts) g FROM usage) GROUP BY session_id) a ON a.session_id = s.id
+    WHERE s.lines_code IS NOT NULL AND s.cost_usd > 0 AND s.ended_at >= ? GROUP BY s.project`, ACTIVE_GAP_MS, since);
+}
+const meaningful = (r) => r.code >= 100 && r.cost >= 5; // enough code + spend for a ratio to mean anything
+
+// Norm = P25 / median / P75 of $ and active hours per 1,000 code lines across the user's own projects, all time (lower = better).
+// Needs ≥ 4 meaningful projects.
+function locNorm() {
+  const rows = effRows(0).filter(meaningful);
+  if (rows.length < 4) return null;
+  const mk = (f) => { const xs = rows.map(f); return { p25: quantile(xs, 0.25), p50: quantile(xs, 0.5), p75: quantile(xs, 0.75) }; };
+  return { n: rows.length, usdPerK: mk((r) => r.cost * 1000 / r.code), hPerK: mk((r) => r.ms / 36e5 * 1000 / r.code) };
+}
+
+// "AI effectiveness" summary for the usage tab (time-filtered; verdicts use the all-time norm).
+function efficiency(days) {
+  const metrics = (r) => ({ ...r, usdPerK: r.code ? r.cost * 1000 / r.code : null, hPerK: r.code ? r.ms / 36e5 * 1000 / r.code : null,
+    docShare: r.code + r.doc + r.other ? (r.doc + r.other) / (r.code + r.doc + r.other) : null,
+    rework: r.added ? r.removed / r.added : null, errRate: r.turns ? r.errs / r.turns : null, meaningful: meaningful(r) });
+  const rows = effRows(sinceMs(days)).filter((r) => r.code > 0).map(metrics).sort((x, y) => y.cost - x.cost);
+  const sum = (k) => rows.reduce((a, r) => a + (r[k] ?? 0), 0);
+  const overall = metrics({ project: null, sessions: sum('sessions'), cost: sum('cost'), code: sum('code'), doc: sum('doc'), other: sum('other'),
+    ms: sum('ms'), added: sum('added'), removed: sum('removed'), errs: sum('errs'), turns: sum('turns') });
+  return { norm: locNorm(), overall: rows.length ? overall : null, rows };
+}
+
 function project(name) {
   const sessions = all(`SELECT id, title, started_at, ended_at, n_prompts, n_turns, cost_usd, cost_source,
-    lines_added, lines_removed, tools, files_edited, tool_errors, subagents, source FROM sessions WHERE project = ? ORDER BY started_at DESC`, name);
+    lines_added, lines_removed, lines_code, lines_doc, lines_other, tools, files_edited, tool_errors, subagents, source FROM sessions WHERE project = ? ORDER BY started_at DESC`, name);
+  // Active time per session: sum of gaps between consecutive API calls, ignoring gaps > ACTIVE_GAP_MS (user away / idle).
+  const active = new Map(all(`SELECT session_id, SUM(CASE WHEN g <= ? THEN g ELSE 0 END) ms FROM (
+    SELECT session_id, ts - LAG(ts) OVER (PARTITION BY session_id ORDER BY ts) g FROM usage WHERE project = ?) GROUP BY session_id`,
+  ACTIVE_GAP_MS, name).map((r) => [r.session_id, r.ms ?? 0]));
   const fileCount = new Map();
   const toolCount = {};
   for (const s of sessions) {
+    s.active_ms = active.get(s.id) ?? 0;
     for (const f of JSON.parse(s.files_edited ?? '[]')) fileCount.set(f, (fileCount.get(f) ?? 0) + 1);
     for (const [t, n] of Object.entries(JSON.parse(s.tools ?? '{}'))) toolCount[t] = (toolCount[t] ?? 0) + n;
     delete s.files_edited; delete s.tools;
@@ -140,7 +180,7 @@ function project(name) {
   const summary = get('SELECT generated_at, model, content FROM summaries WHERE project = ?', name);
   const meta = projects().find((p) => p.project === name) ?? {};
   return {
-    project: name, sessions, status: meta.status, group: meta.group, first_active: meta.first_active, last_active: meta.last_active,
+    project: name, sessions, norm: locNorm(), status: meta.status, group: meta.group, first_active: meta.first_active, last_active: meta.last_active,
     activity: activity(name, 182),
     summary: summary ? { ...summary, content: JSON.parse(summary.content) } : null,
     summarizing: state.summarizing.has(name),
@@ -206,15 +246,15 @@ function insights(days) {
     const saving = ratio != null && ratio < 1 ? opus * 0.5 * (1 - ratio) : null;
     tips.push({
       id: 'opus', level: opus / total >= 0.9 ? 'high' : 'medium',
-      title: `Opus chiếm ${pct(opus / total)}% chi phí`,
-      detail: `${'$' + opus.toFixed(0)} / ${'$' + total.toFixed(0)} là Opus.` + (saving != null
-        ? ` Nếu chuyển một nửa khối lượng Opus sang Sonnet, ước tiết kiệm ≈ $${saving.toFixed(0)} (theo giá thực tế quan sát được: Sonnet ≈ ${pct(ratio)}% giá Opus/token).` : ''),
+      title: tr('Opus chiếm {p}% chi phí', { p: pct(opus / total) }),
+      detail: tr('{a} / {b} là Opus.', { a: '$' + opus.toFixed(0), b: '$' + total.toFixed(0) }) + (saving != null
+        ? ' ' + tr('Nếu chuyển một nửa khối lượng Opus sang Sonnet, ước tiết kiệm ≈ ${s} (theo giá thực tế quan sát được: Sonnet ≈ {p}% giá Opus/token).', { s: saving.toFixed(0), p: pct(ratio) }) : ''),
       items: all(`SELECT project, SUM(cost_usd) cost FROM usage WHERE day >= ? AND model LIKE '%opus%'
         GROUP BY project ORDER BY cost DESC LIMIT 5`, d).map((r) => ({ label: r.project, project: r.project, cost: r.cost })),
       actions: [
-        'Dùng `/model opusplan`: Opus lập kế hoạch, Sonnet viết code.',
-        'Thêm `model: sonnet` vào frontmatter các slash command / skill chuyên code (vd. `.claude/commands/*.md`).',
-        'Việc lặt vặt (đổi tên, sửa format, chạy lệnh) → `/model sonnet` hoặc `haiku`.',
+        tr('Dùng `/model opusplan`: Opus lập kế hoạch, Sonnet viết code.'),
+        tr('Thêm `model: sonnet` vào frontmatter các slash command / skill chuyên code (vd. `.claude/commands/*.md`).'),
+        tr('Việc lặt vặt (đổi tên, sửa format, chạy lệnh) → `/model sonnet` hoặc `haiku`.'),
       ],
     });
   }
@@ -224,14 +264,14 @@ function insights(days) {
   if (subs.n >= R.subagents) {
     tips.push({
       id: 'subagents', level: subs.n >= R.subagents * 3 ? 'high' : 'medium',
-      title: `${subs.n} subagent trong ${subs.s} session`,
-      detail: 'Mỗi subagent tự đọc lại ngữ cảnh và chạy theo model của session chính (thường là Opus) nếu không chỉ định model.',
+      title: tr('{n} subagent trong {s} session', { n: subs.n, s: subs.s }),
+      detail: tr('Mỗi subagent tự đọc lại ngữ cảnh và chạy theo model của session chính (thường là Opus) nếu không chỉ định model.'),
       items: all(`SELECT project, title, subagents, cost_usd cost FROM sessions WHERE ended_at >= ? AND subagents > 0
-        ORDER BY subagents DESC LIMIT 6`, since).map((r) => ({ label: r.title ?? '(không tiêu đề)', project: r.project, cost: r.cost, note: `${r.subagents} subagent` })),
+        ORDER BY subagents DESC LIMIT 6`, since).map((r) => ({ label: r.title ?? tr('(không tiêu đề)'), project: r.project, cost: r.cost, note: `${r.subagents} subagent` })),
       actions: [
-        'Gán `model: sonnet` hoặc `haiku` trong `.claude/agents/*.md` cho agent tìm kiếm / đọc code.',
-        'Tự làm các tra cứu ngắn (Grep/Read) thay vì giao subagent; chỉ fan-out khi việc thật sự độc lập.',
-        'Workflow nhiều agent: giới hạn số agent, giao phạm vi hẹp và rõ.',
+        tr('Gán `model: sonnet` hoặc `haiku` trong `.claude/agents/*.md` cho agent tìm kiếm / đọc code.'),
+        tr('Tự làm các tra cứu ngắn (Grep/Read) thay vì giao subagent; chỉ fan-out khi việc thật sự độc lập.'),
+        tr('Workflow nhiều agent: giới hạn số agent, giao phạm vi hẹp và rõ.'),
       ],
     });
   }
@@ -244,13 +284,13 @@ function insights(days) {
     const n = errs.reduce((a, r) => a + r.errs, 0);
     tips.push({
       id: 'tool_errors', level: errs.some((r) => r.errs / r.sessions >= R.toolErrPerSession * 2) ? 'high' : 'medium',
-      title: `${n} lần tool lỗi ở ${errs.length} project`,
-      detail: 'Mỗi lần tool lỗi tốn thêm một lượt gọi (gửi lại toàn bộ ngữ cảnh) để thử lại.',
-      items: errs.map((r) => ({ label: r.project, project: r.project, note: `${r.errs} lỗi / ${r.sessions} session` })),
+      title: tr('{n} lần tool lỗi ở {p} project', { n, p: errs.length }),
+      detail: tr('Mỗi lần tool lỗi tốn thêm một lượt gọi (gửi lại toàn bộ ngữ cảnh) để thử lại.'),
+      items: errs.map((r) => ({ label: r.project, project: r.project, note: tr('{e} lỗi / {s} session', { e: r.errs, s: r.sessions }) })),
       actions: [
-        'Mở project → “Tool hay dùng” để biết tool nào lỗi nhiều (Bash, Edit…).',
-        'Ghi lệnh build/test đúng cho Windows và đường dẫn đặc biệt vào `CLAUDE.md` của project.',
-        'Lỗi do bị từ chối quyền → thêm allowlist (`/fewer-permission-prompts` hoặc `.claude/settings.json`).',
+        tr('Mở project → “Tool hay dùng” để biết tool nào lỗi nhiều (Bash, Edit…).'),
+        tr('Ghi lệnh build/test đúng cho Windows và đường dẫn đặc biệt vào `CLAUDE.md` của project.'),
+        tr('Lỗi do bị từ chối quyền → thêm allowlist (`/fewer-permission-prompts` hoặc `.claude/settings.json`).'),
       ],
     });
   }
@@ -261,13 +301,13 @@ function insights(days) {
   if (cache.length) {
     tips.push({
       id: 'cache', level: cache.some((r) => r.hit < 0.5) ? 'high' : 'medium',
-      title: `Cache hit thấp ở ${cache.length} project`,
-      detail: `Token đọc từ cache rẻ hơn nhiều so với token input thường. Mục tiêu: ≥ ${pct(R.cacheLow)}%.`,
+      title: tr('Cache hit thấp ở {n} project', { n: cache.length }),
+      detail: tr('Token đọc từ cache rẻ hơn nhiều so với token input thường. Mục tiêu: ≥ {p}%.', { p: pct(R.cacheLow) }),
       items: cache.map((r) => ({ label: r.project, project: r.project, cost: r.cost, note: `cache ${pct(r.hit ?? 0)}%` })),
       actions: [
-        'Cache hết hạn khi nghỉ lâu giữa các lượt — gom câu hỏi lại, tránh để session treo rồi quay lại.',
-        'Tránh đổi model / sửa `CLAUDE.md` / bật-tắt MCP giữa session (làm mất cache prefix).',
-        'Nhiều session rất ngắn → mỗi session phải ghi cache từ đầu; cân nhắc gộp việc liên quan.',
+        tr('Cache hết hạn khi nghỉ lâu giữa các lượt — gom câu hỏi lại, tránh để session treo rồi quay lại.'),
+        tr('Tránh đổi model / sửa `CLAUDE.md` / bật-tắt MCP giữa session (làm mất cache prefix).'),
+        tr('Nhiều session rất ngắn → mỗi session phải ghi cache từ đầu; cân nhắc gộp việc liên quan.'),
       ],
     });
   }
@@ -284,13 +324,13 @@ function insights(days) {
   if (reps.length) {
     tips.push({
       id: 'repeat', level: 'info',
-      title: `${reps.length} prompt bạn gõ lặp lại`,
-      detail: `Các câu gõ ≥ ${R.repeatMin} lần — ứng viên để biến thành slash command / skill / hook.`,
+      title: tr('{n} prompt bạn gõ lặp lại', { n: reps.length }),
+      detail: tr('Các câu gõ ≥ {n} lần — ứng viên để biến thành slash command / skill / hook.', { n: R.repeatMin }),
       items: reps.map((g) => ({ label: g.text, project: g.projects.size === 1 ? [...g.projects][0] : null,
-        note: `${g.n} lần${g.projects.size > 1 ? ` · ${g.projects.size} project` : ''}` })),
+        note: tr('{n} lần', { n: g.n }) + (g.projects.size > 1 ? ` · ${g.projects.size} project` : '') })),
       actions: [
-        'Tạo `.claude/commands/<tên>.md` chứa quy trình đầy đủ (kèm `model: sonnet` nếu là việc đơn giản).',
-        'Việc lặp lại sau mỗi lần sửa (restart server, deploy…) → cân nhắc hook hoặc script npm.',
+        tr('Tạo `.claude/commands/<tên>.md` chứa quy trình đầy đủ (kèm `model: sonnet` nếu là việc đơn giản).'),
+        tr('Việc lặp lại sau mỗi lần sửa (restart server, deploy…) → cân nhắc hook hoặc script npm.'),
       ],
     });
   }
@@ -301,12 +341,12 @@ function insights(days) {
   if (long.length) {
     tips.push({
       id: 'long', level: 'medium',
-      title: `${long.length} session dài và tốn kém`,
-      detail: `Session ≥ ${R.longPrompts} prompt và ≥ $${R.longCost}: ngữ cảnh càng dài, mỗi lượt càng đắt.`,
-      items: long.map((r) => ({ label: r.title ?? '(không tiêu đề)', project: r.project, cost: r.cost, note: `${r.n_prompts} prompt` })),
+      title: tr('{n} session dài và tốn kém', { n: long.length }),
+      detail: tr('Session ≥ {p} prompt và ≥ ${c}: ngữ cảnh càng dài, mỗi lượt càng đắt.', { p: R.longPrompts, c: R.longCost }),
+      items: long.map((r) => ({ label: r.title ?? tr('(không tiêu đề)'), project: r.project, cost: r.cost, note: `${r.n_prompts} prompt` })),
       actions: [
-        'Chuyển sang việc khác → `/clear`; cần giữ ý chính → `/compact`.',
-        'Kết thúc giữa chừng → viết handoff ngắn rồi mở session mới.',
+        tr('Chuyển sang việc khác → `/clear`; cần giữ ý chính → `/compact`.'),
+        tr('Kết thúc giữa chừng → viết handoff ngắn rồi mở session mới.'),
       ],
     });
   }
@@ -320,7 +360,7 @@ function settings() {
   const ai = aiConfig(c);
   const providers = Object.fromEntries(Object.entries(PROVIDERS).map(([id, meta]) => {
     const key = getApiKey(id), st = ai.providers[id] ?? {};
-    return [id, { ...meta, hasKey: !!key, keyHint: keyHint(key), settings: st, ready: providerReady(id, key, st) }];
+    return [id, { ...meta, keyPlaceholder: tr(meta.keyPlaceholder), hasKey: !!key, keyHint: keyHint(key), settings: st, ready: providerReady(id, key, st) }];
   }));
   return { active: activeProvider(c).id, ready: activeProvider(c).ready, providers, efforts: EFFORTS,
     language: ai.language };
@@ -338,7 +378,7 @@ function applyProviderSettings(c, id, incoming = {}) {
   return cur;
 }
 
-const errText = (e) => (e instanceof ProviderError ? e.message : `Lỗi: ${e.message}`);
+const errText = (e) => (e instanceof ProviderError ? e.message : `${tr('Lỗi:')} ${e.message}`);
 
 async function readJson(req) {
   let body = '';
@@ -364,7 +404,9 @@ const server = createServer(async (req, res) => {
   const p = url.pathname;
   if (req.method !== 'GET' && !trusted(req, port)) return send(res, 403, { error: 'forbidden' });
   try {
-    if (p === '/' || p === '/index.html') return send(res, 200, readFileSync(join(HOME, 'public', 'index.html'), 'utf8'), 'text/html; charset=utf-8');
+    // the page gets its language + dictionary injected (the Vietnamese text is the key, so vi needs no entries)
+    if (p === '/' || p === '/index.html') return send(res, 200, readFileSync(join(HOME, 'public', 'index.html'), 'utf8')
+      .replace('__LANG__', getLang()).replace('__I18N__', () => JSON.stringify(dictFor(getLang()))), 'text/html; charset=utf-8');
     if (p === '/api/status') return send(res, 200, { app: 'personal-brain', pid: process.pid, version: VERSION, installed: readCommit(),
       background: process.env.BRAIN_BG === '1', ingesting: state.ingesting, lastIngest: state.lastIngest, lastResult: state.lastResult, summarizing: [...state.summarizing], hasKey: activeProvider().ready, provider: activeProvider().id });
     if (p === '/api/settings' && req.method === 'GET') return send(res, 200, settings());
@@ -374,7 +416,7 @@ const server = createServer(async (req, res) => {
       const c = loadConfig();
       const ai = aiConfig(c);
       const id = b.provider;
-      if (id !== undefined && !PROVIDERS[id]) return send(res, 400, { error: 'Provider không hợp lệ' });
+      if (id !== undefined && !PROVIDERS[id]) return send(res, 400, { error: tr('Provider không hợp lệ') });
       if (id) {
         const st = applyProviderSettings(c, id, b.settings);
         if (b.clearKey) setApiKey(id, null);
@@ -387,6 +429,11 @@ const server = createServer(async (req, res) => {
         if (b.activate) ai.active = id;
       }
       if (typeof b.language === 'string' && b.language.trim()) ai.language = b.language.trim().slice(0, 40);
+      // UI language; the AI summary / drafted-skill language follows it
+      if (b.uiLang !== undefined) {
+        if (!LANGS[b.uiLang]) return send(res, 400, { error: tr('Ngôn ngữ không hợp lệ') });
+        c.uiLang = b.uiLang; ai.language = LANGS[b.uiLang]; setLang(b.uiLang);
+      }
       delete c.summary;
       saveConfig(c);
       return send(res, 200, settings());
@@ -394,10 +441,10 @@ const server = createServer(async (req, res) => {
     // List models with the saved key (also a connectivity / key check). body: { provider, settings? }
     if (p === '/api/settings/models' && req.method === 'POST') {
       const b = await readJson(req);
-      if (!PROVIDERS[b.provider]) return send(res, 400, { error: 'Provider không hợp lệ' });
+      if (!PROVIDERS[b.provider]) return send(res, 400, { error: tr('Provider không hợp lệ') });
       const st = { ...(aiConfig(loadConfig()).providers[b.provider] ?? {}), ...(b.settings ?? {}) };
       const key = getApiKey(b.provider);
-      if (!key && !PROVIDERS[b.provider].keyOptional) return send(res, 400, { error: 'Chưa có API key' });
+      if (!key && !PROVIDERS[b.provider].keyOptional) return send(res, 400, { error: tr('Chưa có API key') });
       try { return send(res, 200, { models: await listModels(b.provider, key, st) }); }
       catch (e) { return send(res, 400, { error: errText(e) }); }
     }
@@ -411,7 +458,7 @@ const server = createServer(async (req, res) => {
     if (p === '/api/extensions') return send(res, 200, extensionsOverview(db, { since: sinceMs(Number(url.searchParams.get('days') ?? 0)) }));
     if (p === '/api/extension') {
       const e = get('SELECT path, kind, name, scope, project, description, outline, meta, content, mtime FROM extensions WHERE path = ?', url.searchParams.get('path') ?? '');
-      return e ? send(res, 200, { ...e, meta: JSON.parse(e.meta || '{}') }) : send(res, 404, { error: 'Không tìm thấy' });
+      return e ? send(res, 200, { ...e, meta: JSON.parse(e.meta || '{}') }) : send(res, 404, { error: tr('Không tìm thấy') });
     }
     // Skill health (installed skills: dead / context cost / lint) + new-skill candidates (repeated prompts).
     if (p === '/api/skills') {
@@ -422,8 +469,8 @@ const server = createServer(async (req, res) => {
     if (p === '/api/skill-draft' && req.method === 'POST') {
       const b = await readJson(req);
       const examples = Array.isArray(b.examples) ? b.examples.filter((x) => typeof x === 'string' && x.trim()).slice(0, 8) : [];
-      if (!examples.length) return send(res, 400, { error: 'Thiếu prompt mẫu' });
-      if (!activeProvider().ready) return send(res, 403, { error: 'Chưa cấu hình AI provider (API key / model) — vào ⚙ Cài đặt.', code: 'no_key' });
+      if (!examples.length) return send(res, 400, { error: tr('Thiếu prompt mẫu') });
+      if (!activeProvider().ready) return send(res, 403, { error: tr('Chưa cấu hình AI provider (API key / model) — vào ⚙ Cài đặt.'), code: 'no_key' });
       try { return send(res, 200, { ok: true, ...(await draftSkill(examples)) }); }
       catch (e) {
         if (e instanceof NoApiKeyError) return send(res, 403, { error: e.message, code: 'no_key' });
@@ -435,7 +482,7 @@ const server = createServer(async (req, res) => {
     if (p === '/api/skill-install' && req.method === 'POST') {
       const b = await readJson(req);
       if (!b.user && !(typeof b.dir === 'string' && isAbsolute(b.dir) && existsSync(b.dir) && statSync(b.dir).isDirectory()))
-        return send(res, 400, { error: 'Thư mục project không tồn tại (cần đường dẫn tuyệt đối) — hoặc chọn cài cho mọi project.' });
+        return send(res, 400, { error: tr('Thư mục project không tồn tại (cần đường dẫn tuyệt đối) — hoặc chọn cài cho mọi project.') });
       const r = installSkillText(b.name, b.content, { target: targetDir({ dir: b.dir, user: !!b.user }) });
       return send(res, r.ok ? 200 : r.code === 'exists' ? 409 : 400, r);
     }
@@ -443,8 +490,8 @@ const server = createServer(async (req, res) => {
     if (p === '/api/skill-remove' && req.method === 'POST') {
       const b = await readJson(req);
       const e = get("SELECT path, scope FROM extensions WHERE path = ? AND kind = 'skill'", typeof b.path === 'string' ? b.path : '');
-      if (!e) return send(res, 404, { error: 'Không tìm thấy skill này trong danh sách (làm mới rồi thử lại).' });
-      if (e.scope !== 'user' && e.scope !== 'project') return send(res, 400, { error: `Skill ${e.scope === 'plugin' ? 'của plugin — gỡ plugin để xoá nó' : 'đồng bộ từ claude.ai — gỡ trên claude.ai'}; không gỡ từ đây.` });
+      if (!e) return send(res, 404, { error: tr('Không tìm thấy skill này trong danh sách (làm mới rồi thử lại).') });
+      if (e.scope !== 'user' && e.scope !== 'project') return send(res, 400, { error: e.scope === 'plugin' ? tr('Skill của plugin — gỡ plugin để xoá nó; không gỡ từ đây.') : tr('Skill đồng bộ từ claude.ai — gỡ trên claude.ai; không gỡ từ đây.') });
       const r = removeSkillFolder(e.path, { trashDir: join(HOME, 'removed-skills') });
       if (r.ok || r.code === 'missing') db.prepare('DELETE FROM extensions WHERE path = ?').run(e.path);
       return send(res, r.ok ? 200 : 400, r);
@@ -454,9 +501,9 @@ const server = createServer(async (req, res) => {
     if (p === '/api/summarize' && req.method === 'POST') {
       const name = url.searchParams.get('name') ?? '';
       if (!get('SELECT 1 FROM sessions WHERE project = ? UNION SELECT 1 FROM knowledge WHERE project = ?', name, name))
-        return send(res, 404, { error: 'Không có dữ liệu cho project này' });
-      if (!activeProvider().ready) return send(res, 403, { error: 'Chưa cấu hình AI provider (API key / model) — vào ⚙ Cài đặt.', code: 'no_key' });
-      if (state.summarizing.has(name)) return send(res, 409, { error: 'Đang tóm tắt…' });
+        return send(res, 404, { error: tr('Không có dữ liệu cho project này') });
+      if (!activeProvider().ready) return send(res, 403, { error: tr('Chưa cấu hình AI provider (API key / model) — vào ⚙ Cài đặt.'), code: 'no_key' });
+      if (state.summarizing.has(name)) return send(res, 409, { error: tr('Đang tóm tắt…') });
       state.summarizing.add(name);
       try { return send(res, 200, { ok: true, content: await summarizeProject(name) }); }
       catch (e) {

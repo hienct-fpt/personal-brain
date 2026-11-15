@@ -13,6 +13,7 @@ import { join, resolve, dirname, relative, basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { HOME, loadConfig } from './core/lib.mjs';
 import { parseFrontmatter } from './ingest/extensions.mjs';
+import { tr } from './core/i18n.mjs';
 
 export const KIT_DIR = join(HOME, 'kit');
 const KINDS = [['skill', 'skills'], ['agent', 'agents'], ['command', 'commands']];
@@ -63,12 +64,12 @@ function pick(names) {
 // Write one new skill (full SKILL.md text) to <target>/skills/<name>/SKILL.md. Never overwrites.
 // → { ok, path } or { ok: false, code: 'invalid' | 'exists', error }
 export function installSkillText(name, content, { target }) {
-  if (!/^[a-z0-9][a-z0-9-]{1,59}$/.test(name ?? '')) return { ok: false, code: 'invalid', error: 'Tên skill chỉ gồm a-z, 0-9 và dấu gạch ngang (2-60 ký tự).' };
-  if (typeof content !== 'string' || content.length > 20000) return { ok: false, code: 'invalid', error: 'Nội dung skill trống hoặc quá dài (> 20 KB).' };
+  if (!/^[a-z0-9][a-z0-9-]{1,59}$/.test(name ?? '')) return { ok: false, code: 'invalid', error: tr('Tên skill chỉ gồm a-z, 0-9 và dấu gạch ngang (2-60 ký tự).') };
+  if (typeof content !== 'string' || content.length > 20000) return { ok: false, code: 'invalid', error: tr('Nội dung skill trống hoặc quá dài (> 20 KB).') };
   const { fm, body } = parseFrontmatter(content);
-  if (fm.name !== name || !fm.description || !body.trim()) return { ok: false, code: 'invalid', error: 'SKILL.md cần frontmatter có name (trùng tên skill) + description, và có nội dung.' };
+  if (fm.name !== name || !fm.description || !body.trim()) return { ok: false, code: 'invalid', error: tr('SKILL.md cần frontmatter có name (trùng tên skill) + description, và có nội dung.') };
   const file = join(target, 'skills', name, 'SKILL.md');
-  if (existsSync(file)) return { ok: false, code: 'exists', error: `Đã có skill "${name}" ở ${file} — đổi tên khác.` };
+  if (existsSync(file)) return { ok: false, code: 'exists', error: tr('Đã có skill "{name}" ở {file} — đổi tên khác.', { name, file }) };
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, content);
   return { ok: true, path: file };
@@ -81,10 +82,10 @@ export function installSkillText(name, content, { target }) {
 // → { ok, movedTo, link? } or { ok: false, code: 'invalid' | 'link' | 'missing', error }
 export function removeSkillFolder(file, { trashDir }) {
   const f = resolve(file), dir = dirname(f);
-  if (basename(f) !== 'SKILL.md' || basename(dirname(dir)) !== 'skills') return { ok: false, code: 'invalid', error: 'Không phải thư mục skill (…/skills/<tên>/SKILL.md).' };
-  if (!existsSync(f)) return { ok: false, code: 'missing', error: 'Skill không còn trên đĩa — làm mới để cập nhật danh sách.' };
+  if (basename(f) !== 'SKILL.md' || basename(dirname(dir)) !== 'skills') return { ok: false, code: 'invalid', error: tr('Không phải thư mục skill (…/skills/<tên>/SKILL.md).') };
+  if (!existsSync(f)) return { ok: false, code: 'missing', error: tr('Skill không còn trên đĩa — làm mới để cập nhật danh sách.') };
   const isLink = lstatSync(dir).isSymbolicLink();
-  if (!isLink && realpathSync(dir) !== dir) return { ok: false, code: 'link', error: `Thư mục cha của skill là symlink/junction (${dir}) — gỡ thủ công để không xoá nhầm repo dùng chung.` };
+  if (!isLink && realpathSync(dir) !== dir) return { ok: false, code: 'link', error: tr('Thư mục cha của skill là symlink/junction ({dir}) — gỡ thủ công để không xoá nhầm repo dùng chung.', { dir }) };
   const dest = join(trashDir, `${basename(dir)}-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}`);
   mkdirSync(trashDir, { recursive: true });
   if (isLink) {

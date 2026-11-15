@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { openDb, loadConfig, localDay } from '../core/lib.mjs';
 import { rebuildSearchIndex } from '../query/query.mjs';
 import { getApiKey } from '../core/secrets.mjs';
+import { tr } from '../core/i18n.mjs';
 import { PROVIDERS, generateJson, providerReady } from './providers.mjs';
 
 // config.ai (migrates the v0.5 `summary` block on first read)
@@ -91,7 +92,7 @@ function normalize(o) {
 export async function summarizeProject(project) {
   const cfg = loadConfig();
   const p = activeProvider(cfg);
-  if (!p.ready) throw new NoApiKeyError(`Chưa cấu hình đủ ${PROVIDERS[p.id].label} (API key / model) — vào ⚙ Cài đặt.`);
+  if (!p.ready) throw new NoApiKeyError(tr('Chưa cấu hình đủ {provider} (API key / model) — vào ⚙ Cài đặt.', { provider: PROVIDERS[p.id].label }));
   const db = openDb();
   try {
     const r = await generateJson(p.id, { key: p.key, settings: p.settings, system: SYSTEM(aiConfig(cfg).language),

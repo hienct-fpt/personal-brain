@@ -3,7 +3,7 @@
 A local dashboard that pulls together what you have done with **Claude Code** and **GitHub Copilot** (Copilot CLI + VS Code Copilot Chat), plus a read-only MCP server so Claude Code itself can look things up in that history:
 
 - **Projects**: what you are working on, what is done, decisions, knowledge. Includes an activity heatmap, a weekly timeline, a Kanban board and AI summaries.
-- **AI usage**: tokens, models, cost by day / project / model / hour of day; cache hit rate, tool errors, subagents.
+- **AI usage**: tokens, models, cost by day / project / model / hour of day; cache hit rate, tool errors, subagents. An **AI usage effectiveness** card shows 4 boxes: cost per 1,000 code lines, active hours per 1,000 code lines (both colored against your own projects, P25/P75), rework and tool-error rate. The per-project figures are on each project page. Each project page also shows **hours per 1,000 code lines** (time working with AI: gaps between API calls ≤ 30 min; shown next to the IPA/SEC median of 3.76 SLOC/person-hour ≈ 266 h/KLOC, which covers all 5 phases and all people, so it is a reference, not a like-for-like comparison) and **$ per 1,000 code lines** (lines added by Edit/Write, documents like `.md`/`.docx` excluded, so doc-heavy projects are not flattered). Only Claude Code sessions are measured; after upgrading, the first ingest re-reads all transcripts once to fill it.
 - **💡 Optimization tips**: warns when Opus dominates cost (with estimated savings from switching to Sonnet), heavy subagent use, many tool errors, low cache hit rate, long expensive sessions, repeated prompts; each item comes with a concrete action.
 - **🧩 Skills**: which skills, subagents and slash commands exist on your machine (user, claude.ai-synced, plugins, every project's `.claude/`) and which ones you actually use — call counts, sessions, last use, projects — each with a content summary (frontmatter description + heading outline). On top, **🩺 Skill health** tells you what to do about them: skills that are never used (and the context tokens they cost every session), description lint (too vague, no "use when…", too long, near-duplicates), and **new-skill candidates** — prompts you keep retyping — with a "Soạn skill" button that has your AI provider draft a `SKILL.md` you can edit and install (never overwrites). A "Gỡ" button moves an unused skill to `removed-skills/` in the app folder (restorable). For a symlinked/junctioned skill only the link is removed — the linked folder is never touched and its path is saved in `LINK.txt`. Plugin and claude.ai-synced skills are never touched.
 - **Personal knowledge for Claude**: Claude Code can search your past sessions, prompts, memory files and AI summaries from any project via MCP.
@@ -190,6 +190,8 @@ flowchart LR
   S -->|"optional"| AI["AI summary<br/>(selected provider)"]
   DB --> M["mcp.mjs (stdio, read-only)"] --> CC["Claude Code · Copilot CLI · VS Code<br/>brain_search / brain_related / brain_project<br/>brain_recent / brain_profile"]
 ```
+
+**Language:** the dashboard speaks Vietnamese, English and Japanese — pick it in the box at the top right (stored as `uiLang` in `config.json`). The AI summary and drafted-skill language follows it. Dashboard text, optimization tips and API error messages are translated; the `brain` CLI output and MCP tool descriptions stay Vietnamese.
 
 To use AI summaries (in the dashboard's **⚙ Cài đặt** / Settings tab):
 

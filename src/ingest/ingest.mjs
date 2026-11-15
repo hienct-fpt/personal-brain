@@ -11,7 +11,21 @@ import { listCopilotSessions, parseCopilotCli, parseCopilotVscode } from './copi
 
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 // Bump to force a one-time full re-ingest when parseSession starts extracting new data from old transcripts.
-const INGEST_VERSION = 2; // 1 = skill/agent/command usage (ext_usage), 2 = sessions.source + GitHub Copilot
+const INGEST_VERSION = 3; // 1 = skill/agent/command usage (ext_usage), 2 = sessions.source + GitHub Copilot, 3 = lines_code/doc/other
+const DOC_EXT = /\.(md|mdx|txt|rst|adoc|docx?|pptx?|xlsx?|pdf|csv)$/i;
+const CODE_EXT = /\.(m?[jt]sx?|py|java|kt|go|rs|cs|php|rb|sh|ps1|cmd|bat|sql|html?|css|scss|json|ya?ml|toml|ipynb|rpg\w*|sqlrpgle|cbl|cob|clp?)$/i;
+
+export const fileKind = (p) => (DOC_EXT.test(p) ? 'doc' : CODE_EXT.test(p) ? 'code' : 'other');
+const nLines = (s) => (typeof s === 'string' && s ? s.replace(/\n$/, '').split('\n').length : 0);
+
+// Lines added by one Edit/Write/MultiEdit/NotebookEdit tool call (Write = whole content; Edit = new_string).
+export function addedLines(name, input = {}) {
+  if (name === 'Write') return nLines(input.content);
+  if (name === 'Edit') return nLines(input.new_string);
+  if (name === 'MultiEdit') return (input.edits ?? []).reduce((a, e) => a + nLines(e?.new_string), 0);
+  if (name === 'NotebookEdit') return nLines(input.new_source);
+  return 0;
+}
 const SKIP_PROMPT = /^(<local-command|<system-reminder|<task-notification|Caveat:|\[Request interrupted|<bash-|<user-memory)/;
 
 function listSessions(projectsDir) {
@@ -57,7 +71,7 @@ function promptText(m) {
 async function parseSession(s, cfg) {
   const units = cfg.costUnits;
   const r = { cwd: null, title: null, customTitle: null, start: Infinity, end: 0, prompts: [], msgs: new Map(),
-    tools: {}, ext: [], files: new Set(), costState: null, turns: 0, toolErrors: 0, subagents: s.files.length - 1 };
+    tools: {}, ext: [], files: new Set(), loc: { code: 0, doc: 0, other: 0 }, seenTools: new Set(), costState: null, turns: 0, toolErrors: 0, subagents: s.files.length - 1 };
   for (const [i, file] of s.files.entries()) {
     const isMain = i === 0;
     for await (const m of lines(file)) {
@@ -88,7 +102,14 @@ async function parseSession(s, cfg) {
             const x = usageOfToolUse(b);
             if (x) r.ext.push({ ts, ...x });
             const fp = b.input?.file_path ?? b.input?.notebook_path;
-            if (EDIT_TOOLS.has(b.name) && fp) r.files.add(String(fp).replace(/\\/g, '/'));
+            if (EDIT_TOOLS.has(b.name) && fp) {
+              const path = String(fp).replace(/\\/g, '/');
+              r.files.add(path);
+              if (!b.id || !r.seenTools.has(b.id)) { // a streamed message can repeat the same tool_use block
+                if (b.id) r.seenTools.add(b.id);
+                r.loc[fileKind(path)] += addedLines(b.name, b.input);
+              }
+            }
           }
           const u = msg.usage;
           if (!u || !msg.model || msg.model === '<synthetic>') break;
@@ -144,13 +165,15 @@ function writeSession(db, s, r, cfg) {
   for (const x of r.ext) insX.run(s.id, project, Number.isNaN(x.ts) ? r.start : x.ts, x.kind, x.name);
 
   db.prepare(`INSERT INTO sessions (id, project, cwd, title, started_at, ended_at, n_prompts, n_turns, cost_usd, cost_source,
-    lines_added, lines_removed, tools, files_edited, tool_errors, subagents, source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+    lines_added, lines_removed, tools, files_edited, tool_errors, subagents, source, lines_code, lines_doc, lines_other)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
     s.id, project, r.cwd, r.customTitle ?? r.title ?? r.prompts[0]?.text.slice(0, 80) ?? null,
     r.start, r.end, r.prompts.length, r.turns,
     copilot ? msgs.reduce((a, x) => a + (x.cost ?? 0), 0) : reported ? r.costState.totalCostUSD : null,
     copilot ? 'copilot' : reported ? 'reported' : 'none',
     r.lines?.added ?? r.costState?.totalLinesAdded ?? null, r.lines?.removed ?? r.costState?.totalLinesRemoved ?? null,
-    JSON.stringify(r.tools), JSON.stringify([...r.files]), r.toolErrors, r.subagents, copilot ? r.source : null);
+    JSON.stringify(r.tools), JSON.stringify([...r.files]), r.toolErrors, r.subagents, copilot ? r.source : null,
+    r.loc ? r.loc.code : null, r.loc ? r.loc.doc : null, r.loc ? r.loc.other : null); // Copilot sources: only totals, no split
   return project;
 }
 

@@ -24,7 +24,7 @@ Node >= 22.5, all ES modules (`.mjs`), 1 dependency (`@anthropic-ai/sdk`). No fr
 - Schema changes: add to `SCHEMA` + an `ALTER TABLE … ADD COLUMN` migration with a column check in `openDb()`; never drop user-data columns/tables.
 - POST APIs must pass `trusted()` (header `x-brain: 1` + Origin). API keys are never returned to the browser.
 - The MCP server (`src/mcp.mjs`) is read-only; stdout is reserved for JSON-RPC (log to stderr).
-- UI text and error messages are in Vietnamese. Docs (`*.md`) and code comments are in English.
+- UI text and error messages are written in Vietnamese in the code, wrapped in `t('…')` (dashboard script) or `tr('…', { n })` (server); the Vietnamese text is the key. Translations live in `src/core/dict-en.mjs` / `dict-ja.mjs` — `npm run check` fails on a missing one. Docs (`*.md`) and code comments are in English.
 - Never put personal information or client project names in the repo.
 - Commit with `-c user.email=hienct-fpt@users.noreply.github.com -c user.name=hienct-fpt` (public repo).
 

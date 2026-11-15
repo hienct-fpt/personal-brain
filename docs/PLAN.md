@@ -142,7 +142,9 @@ Launched by Claude Code per session (`claude mcp add --scope user`). The default
 ├─ config.json          # project grouping, aliases, exclude, summary model/effort/language
 ├─ core/
 │  ├─ lib.mjs           # paths, config, DB schema + migrations, secret redaction, project names
-│  └─ secrets.mjs       # per-provider API key storage, encrypted with Windows DPAPI
+│  ├─ secrets.mjs       # per-provider API key storage, encrypted with Windows DPAPI
+│  ├─ i18n.mjs          # UI language: tr(), getLang/setLang, dictFor
+│  └─ dict-en.mjs, dict-ja.mjs, dict.mjs   # translations (Vietnamese source text → en / ja)
 ├─ ingest/
 │  ├─ ingest.mjs        # transcripts + memory files → brain.db
 │  ├─ copilot.mjs       # GitHub Copilot CLI + VS Code Copilot Chat sources
@@ -173,7 +175,7 @@ Launched by Claude Code per session (`claude mcp add --scope user`). The default
 
 | Table | Contents | Source |
 | --- | --- | --- |
-| `sessions` | project, cwd, title (`ai-title`), times, prompt count, cost + cost source (`reported`/`estimated`), lines +/−, tools used, files edited, tool errors, subagents | transcript |
+| `sessions` | project, cwd, title (`ai-title`), times, prompt count, cost + cost source (`reported`/`estimated`), lines +/− (`cost-state`), `lines_code` / `lines_doc` / `lines_other` (lines added by `Edit`/`Write`/`MultiEdit`/`NotebookEdit` calls, split by file extension, summed per session — no per-file data; ≈ 8% above `cost-state` because an Edit counts unchanged lines of `new_string`; NULL for Copilot sessions), tools used, files edited, tool errors, subagents | transcript |
 | `prompts` | prompts the user typed (secrets redacted, max 1,500 chars) | transcript |
 | `usage` | one row per API call: model, input/output/cache-read/cache-write tokens, allocated cost | transcript |
 | `model_cost` | USD cost per model per session | `cost-state` |
@@ -205,7 +207,7 @@ UI labels are in Vietnamese; English meanings are given in parentheses.
   - Filters by status ("Đang chạy" active ≤ 7 days / "Chậm lại" slowing ≤ 21 / "Tạm dừng" paused ≤ 60 / "Lưu trữ" archived), by client group, by name.
   - Project cards: one-line description, current work, 28-day sparkline.
 - **Detail page:**
-  - Header: summary sentence and 6 stats (sessions, prompts, working days, cost, lines of code, knowledge).
+  - Header: summary sentence and 8–9 stats (sessions, prompts, working days, cost, lines of code, $ and active hours per 1,000 code lines — measured sessions only, documents excluded; active time = sum of gaps between API calls ≤ 30 min, computed on the fly from `usage`, not stored —, rework %, tool errors per turn, knowledge).
   - Kanban board **"Đang làm" (In progress) / "Còn mở" (Open) / "Quyết định" (Decisions)**.
   - Weekly timeline (sessions + ✅ completed items; sessions with ≤ 1 prompt are collapsed).
   - Heatmap, knowledge, most-edited files by folder, prompt history.
@@ -213,6 +215,7 @@ UI labels are in Vietnamese; English meanings are given in parentheses.
 **AI usage tab:**
 
 - Stat tiles: cost, tokens, sessions, prompts, cache hit rate, lines of code, tool errors/subagents.
+  - **AI usage effectiveness** card (`efficiency()` in `server.mjs`, time-filtered): 4 boxes — $ and active hours per 1,000 code lines, rework (removed ÷ added), tool errors per turn. Projects with no measured code lines are left out. The two cost/time boxes are colored against the all-time norm `locNorm()` = P25/P75 across the user's own projects (≥ 4 needed; no norm text is shown). Per-project figures live on the project detail page. Claude Code sessions only.
 - Charts: cost per day (split by model), per project, per hour of day.
 - Per-model table; most expensive sessions table. Filter by 7/30/90 days/all.
 
@@ -241,7 +244,9 @@ The number of "Ưu tiên cao" (high priority) tips is shown as a badge on the ta
   - "Gỡ" (`POST /api/skill-remove {path}`): moves the skill folder to `<app>/removed-skills/<name>-<timestamp>/` (restore = copy it back; nothing is deleted). Only paths present in the `extensions` inventory, scope `user`/`project` (plugin and claude.ai-synced skills are refused), and only `…/skills/<name>/SKILL.md`. A plain folder is moved; a symlink/junction (often a shared repo) only has the link removed (`unlink`/`rmdir`, target untouched) and `LINK.txt` (link + target) is saved in the trash to recreate it; a skill reached through a linked *parent* folder is refused. The installer ignores `removed-skills/`.
   - "Soạn skill": `POST /api/skill-draft` (active AI provider writes a `SKILL.md` from ≤ 8 redacted example prompts; nothing saved) → editable dialog → `POST /api/skill-install` writes `<dir>/.claude/skills/<name>/SKILL.md` (or `~/.claude` with `user`). This is the only place the browser writes outside the app dir: trusted POST only, absolute existing `dir`, name `[a-z0-9-]`, frontmatter must match, never overwrites (409).
 
-**"⚙ Cài đặt" (Settings):** register/verify/delete API keys; choose model, effort, summary language.
+**"⚙ Cài đặt" (Settings):** register/verify/delete API keys; choose model and effort.
+
+**Language (vi / en / ja):** a select in the header → `POST /api/settings { uiLang }` → saved as `config.uiLang`, also sets the AI summary language (`ai.language`) and the in-memory language of `src/core/i18n.mjs`; the page reloads. `GET /` injects `const LANG` and `const I18N` (the dictionary for that language, `{}` for vi) into `index.html`. Source text is Vietnamese and is its own key: `t('…')` in the page script, `tr('… {n}', { n })` on the server (tips, API errors, skill-health issues, provider errors); entries live in `src/core/dict-en.mjs` / `dict-ja.mjs`. `npm run check` fails on a missing / stale / placeholder-mismatched entry; `smoke.mjs` renders every page in all three languages against a fake DOM and fails if a string is missing. Not translated: CLI output (`brain kit`…), server log lines, MCP tool descriptions, and the system prompts sent to the AI (their output language comes from `ai.language`).
 
 **Search:** FTS5 over session titles, prompts, knowledge, AI summaries and skill/agent/command descriptions. Accent-insensitive, prefix matching. If no result matches every word, falls back to matching any word. Ranking = bm25 × recency boost: up to 1.5× for an item from today, the boost halving every 60 days (`RECENCY_*` in `src/query/query.mjs`; items without a timestamp get none). `search()` takes an optional `since`/`until` window; the MCP `brain_search` exposes it as `since`/`until` (`YYYY-MM-DD`, local day, inclusive) or `days` — time-scoped retrieval is one of the hardest abilities in LongMemEval (ICLR 2025).
 
@@ -308,6 +313,6 @@ Installed in `~/.claude/settings.json` (2026-11-09):
 ## 12. Open decisions
 
 1. ~~Script language~~ → **Node.js, all `.mjs`** (2026-11-09).
-2. ~~Summary language~~ → **Vietnamese by default**, changeable in ⚙ Settings.
+2. ~~Summary language~~ → **Vietnamese by default**, follows the UI language selector.
 3. ~~Docs language~~ → **English** for all `*.md` (2026-11-10); UI stays Vietnamese.
 4. Which projects should go into `exclude` (sensitive client projects that must not be sent to an AI API)?

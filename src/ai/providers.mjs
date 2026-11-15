@@ -2,6 +2,7 @@
 // generateJson (system + user prompt → object matching SCHEMA). Claude goes through the official
 // Anthropic SDK; the others use their REST APIs via fetch (no extra dependencies).
 import Anthropic from '@anthropic-ai/sdk';
+import { tr } from '../core/i18n.mjs';
 
 const TIMEOUT_MS = 180_000;
 
@@ -50,7 +51,7 @@ async function http(url, { method = 'GET', headers = {}, body } = {}) {
     res = await fetch(url, { method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...headers },
       body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(TIMEOUT_MS) });
   } catch (e) {
-    throw new ProviderError(`Không kết nối được tới ${new URL(url).host}: ${e.cause?.code ?? e.message}`, 0);
+    throw new ProviderError(tr('Không kết nối được tới {host}: {err}', { host: new URL(url).host, err: e.cause?.code ?? e.message }), 0);
   }
   const text = await res.text();
   let json; try { json = JSON.parse(text); } catch { json = null; }
@@ -82,8 +83,8 @@ async function openaiStyleChat({ url, headers, model, system, user, schema, toke
     try {
       const r = await http(url, { method: 'POST', headers, body });
       const choice = r.choices?.[0];
-      if (choice?.finish_reason === 'length') throw new ProviderError('Kết quả bị cắt do vượt giới hạn token', 200);
-      if (choice?.message?.refusal) throw new ProviderError(`Model từ chối: ${choice.message.refusal}`, 200);
+      if (choice?.finish_reason === 'length') throw new ProviderError(tr('Kết quả bị cắt do vượt giới hạn token'), 200);
+      if (choice?.message?.refusal) throw new ProviderError(tr('Model từ chối: {why}', { why: choice.message.refusal }), 200);
       return { text: choice?.message?.content ?? '', model: r.model ?? model,
         input: r.usage?.prompt_tokens ?? 0, output: r.usage?.completion_tokens ?? 0 };
     } catch (e) {
@@ -115,8 +116,8 @@ const impl = {
           ? await client.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' })
           : await client.messages.create(params);
       } catch (e) { throw anthropicError(e); }
-      if (r.stop_reason === 'refusal') throw new ProviderError(`Claude từ chối (${r.stop_details?.category ?? 'không rõ lý do'})`, 200);
-      if (r.stop_reason === 'max_tokens') throw new ProviderError('Kết quả bị cắt do vượt max_tokens', 200);
+      if (r.stop_reason === 'refusal') throw new ProviderError(tr('Claude từ chối ({why})', { why: r.stop_details?.category ?? tr('không rõ lý do') }), 200);
+      if (r.stop_reason === 'max_tokens') throw new ProviderError(tr('Kết quả bị cắt do vượt max_tokens'), 200);
       const u = r.usage;
       return { text: r.content.filter((b) => b.type === 'text').map((b) => b.text).join(''), model: r.model,
         input: u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0), output: u.output_tokens };
@@ -158,8 +159,8 @@ const impl = {
           body: { ...base, generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 8000 } } });
       }
       const cand = r.candidates?.[0];
-      if (!cand) throw new ProviderError(`Gemini không trả kết quả (${r.promptFeedback?.blockReason ?? 'không rõ'})`, 200);
-      if (cand.finishReason === 'MAX_TOKENS') throw new ProviderError('Kết quả bị cắt do vượt giới hạn token', 200);
+      if (!cand) throw new ProviderError(tr('Gemini không trả kết quả ({why})', { why: r.promptFeedback?.blockReason ?? tr('không rõ') }), 200);
+      if (cand.finishReason === 'MAX_TOKENS') throw new ProviderError(tr('Kết quả bị cắt do vượt giới hạn token'), 200);
       return { text: (cand.content?.parts ?? []).map((p) => p.text ?? '').join(''), model: r.modelVersion ?? model,
         input: r.usageMetadata?.promptTokenCount ?? 0, output: r.usageMetadata?.candidatesTokenCount ?? 0 };
     },
@@ -168,7 +169,7 @@ const impl = {
   azure: {
     async listModels({ key, settings }) {
       const ep = trimSlash(settings.endpoint);
-      if (!ep) throw new ProviderError('Cần nhập Endpoint', 400);
+      if (!ep) throw new ProviderError(tr('Cần nhập Endpoint'), 400);
       const v = settings.apiVersion || '2024-10-21';
       // Deployments are what you call; fall back to the model catalog if listing deployments is not allowed.
       try {
@@ -188,7 +189,7 @@ const impl = {
   compatible: {
     async listModels({ key, settings }) {
       const base = trimSlash(settings.baseUrl);
-      if (!base) throw new ProviderError('Cần nhập Base URL', 400);
+      if (!base) throw new ProviderError(tr('Cần nhập Base URL'), 400);
       const r = await http(`${base}/models`, { headers: key ? { authorization: `Bearer ${key}` } : {} });
       return (r.data ?? r.models ?? []).map((m) => m.id ?? m.name).filter((id) => id && !NON_CHAT.test(id)).sort();
     },
@@ -199,10 +200,10 @@ const impl = {
 };
 
 function anthropicError(e) {
-  if (e instanceof Anthropic.AuthenticationError) return new ProviderError('401 API key không hợp lệ', 401);
-  if (e instanceof Anthropic.PermissionDeniedError) return new ProviderError('403 Key không có quyền truy cập', 403);
-  if (e instanceof Anthropic.RateLimitError) return new ProviderError('429 Bị giới hạn tốc độ — thử lại sau', 429);
-  if (e instanceof Anthropic.APIConnectionError) return new ProviderError('Không kết nối được tới api.anthropic.com', 0);
+  if (e instanceof Anthropic.AuthenticationError) return new ProviderError(tr('401 API key không hợp lệ'), 401);
+  if (e instanceof Anthropic.PermissionDeniedError) return new ProviderError(tr('403 Key không có quyền truy cập'), 403);
+  if (e instanceof Anthropic.RateLimitError) return new ProviderError(tr('429 Bị giới hạn tốc độ — thử lại sau'), 429);
+  if (e instanceof Anthropic.APIConnectionError) return new ProviderError(tr('Không kết nối được tới api.anthropic.com'), 0);
   if (e instanceof Anthropic.APIError) return new ProviderError(`${e.status} ${e.message}`, e.status);
   return e;
 }
@@ -231,7 +232,7 @@ export const listModels = (id, key, settings = {}) => impl[id].listModels({ key,
 
 export async function generateJson(id, { key, settings = {}, system, user, schema }) {
   const model = settings.model || PROVIDERS[id].defaultModel;
-  if (!model) throw new ProviderError('Chưa chọn model', 400);
+  if (!model) throw new ProviderError(tr('Chưa chọn model'), 400);
   const r = await impl[id].generate({ key, model, effort: settings.effort, settings, system, user, schema });
   const price = id === 'anthropic' ? CLAUDE_PRICES[model] : null;
   return { data: parseJsonLoose(r.text), model: r.model, provider: id,
@@ -242,6 +243,6 @@ function parseJsonLoose(text) {
   const t = String(text).trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
   try { return JSON.parse(t); } catch { /* fall through */ }
   const a = t.indexOf('{'), b = t.lastIndexOf('}');
-  if (a < 0 || b <= a) throw new ProviderError('Model không trả về JSON hợp lệ', 200);
+  if (a < 0 || b <= a) throw new ProviderError(tr('Model không trả về JSON hợp lệ'), 200);
   return JSON.parse(t.slice(a, b + 1));
 }

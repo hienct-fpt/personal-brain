@@ -1,6 +1,7 @@
 // Skill health (P1) and new-skill candidates (P2), derived from the `extensions`, `ext_usage`, `sessions` and `prompts` tables.
 // Pure functions over the DB — shared by the HTTP API; nothing here writes.
 import { statSync } from 'node:fs';
+import { tr } from '../core/i18n.mjs';
 
 export const SKILL_RULES = {
   repeatMin: 3,         // a prompt (cluster) typed ≥ 3 times is a skill candidate
@@ -63,15 +64,15 @@ export function skillHealth(db, { since = 0, rules = SKILL_RULES } = {}) {
     const tokens = s.hidden ? 0 : Math.ceil((s.name.length + descLen) / 4);
     const seen = s.scopes.size === 1 && s.scopes.has('project') ? [...s.projects].reduce((a, p) => a + (byProject.get(p) ?? 0), 0) : sessionsAll;
     const issues = [];
-    if (!descLen) issues.push({ id: 'no_description', text: 'Thiếu description — Claude không biết khi nào nên gọi skill này.' });
+    if (!descLen) issues.push({ id: 'no_description', text: tr('Thiếu description — Claude không biết khi nào nên gọi skill này.') });
     else {
-      if (descLen < R.descMin) issues.push({ id: 'short_description', text: `Description chỉ ${descLen} ký tự — quá mơ hồ để kích hoạt đúng.` });
-      if (descLen > R.descMax) issues.push({ id: 'long_description', text: `Description ${descLen} ký tự (> ${R.descMax}) — tốn context ở mọi session, rút gọn lại.` });
-      if (!TRIGGER.test(s.description)) issues.push({ id: 'no_trigger', text: 'Description không nói "dùng khi nào" (use when / dùng khi …) — dễ không được kích hoạt.' });
+      if (descLen < R.descMin) issues.push({ id: 'short_description', text: tr('Description chỉ {n} ký tự — quá mơ hồ để kích hoạt đúng.', { n: descLen }) });
+      if (descLen > R.descMax) issues.push({ id: 'long_description', text: tr('Description {n} ký tự (> {max}) — tốn context ở mọi session, rút gọn lại.', { n: descLen, max: R.descMax }) });
+      if (!TRIGGER.test(s.description)) issues.push({ id: 'no_trigger', text: tr('Description không nói "dùng khi nào" (use when / dùng khi …) — dễ không được kích hoạt.') });
     }
-    if (s.size > R.bodyMax) issues.push({ id: 'big_body', text: `SKILL.md ${Math.round(s.size / 1024)} KB — tách phần chi tiết sang file tham chiếu để chỉ nạp khi cần.` });
+    if (s.size > R.bodyMax) issues.push({ id: 'big_body', text: tr('SKILL.md {n} KB — tách phần chi tiết sang file tham chiếu để chỉ nạp khi cần.', { n: Math.round(s.size / 1024) }) });
     const twins = skills.filter((o, j) => j !== i && jaccard(dw[i], dw[j]) >= R.overlap).map((o) => o.name);
-    if (twins.length) issues.push({ id: 'overlap', text: `Description giống ${twins.slice(0, 3).join(', ')} — dễ kích hoạt nhầm, gộp hoặc phân biệt rõ.` });
+    if (twins.length) issues.push({ id: 'overlap', text: tr('Description giống {names} — dễ kích hoạt nhầm, gộp hoặc phân biệt rõ.', { names: twins.slice(0, 3).join(', ') }) });
     const dead = !(u?.uses > 0);
     return {
       name: s.name, path: s.path, copies: s.copies, scopes: [...s.scopes], projects: [...s.projects],

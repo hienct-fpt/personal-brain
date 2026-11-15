@@ -21,6 +21,7 @@ flowchart LR
 
 | File | Contains | Change it to |
 | --- | --- | --- |
+| `src/core/i18n.mjs`, `dict-en.mjs`, `dict-ja.mjs` | UI language (`vi`/`en`/`ja`, config `uiLang`): `tr()` for the server, the page gets `t()` + its dictionary injected by `server.mjs` | translate a new string, add a language |
 | `src/core/lib.mjs` | config `DEFAULTS`, `SCHEMA`, `openDb()` + migrations, `redact()`, `projectOf()`, `isExcluded()`, `localDay()` | add a config key, table/column, project-naming rule |
 | `src/ingest/ingest.mjs` | `listSessions` → `parseSession` (reads JSONL) → `writeSession`; `estimateMissingCosts`; `ingestKnowledge`; `ingest()` | pull more data from transcripts |
 | `src/ingest/copilot.mjs` | GitHub Copilot sources: `listCopilotSessions`, `parseCopilotCli` (events.jsonl), `parseCopilotVscode` + `replayChatLog` (VS Code chatSessions); same result shape as `parseSession` + `source`, `lines`, per-message `cost` | read more from Copilot, support a new Copilot format |
@@ -70,10 +71,16 @@ flowchart LR
 2. `impl[id]` with `listModels({ key, settings })` and a JSON-generating function; throw `ProviderError` with a Vietnamese message on errors.
 3. `providerReady()` if "ready" has unusual conditions.
 
+**Add UI text / an error message**
+1. Write it in Vietnamese: `t('…')` in `src/public/index.html` (inside a template: `${t('…')}` around each text fragment, not around `${…}` values), `tr('… {n}', { n })` in server code. Never build a sentence by concatenating translated pieces on the server — use `{placeholders}`.
+2. Add the English and Japanese entry to `src/core/dict-en.mjs` / `dict-ja.mjs` (same `{placeholders}`; keep HTML tags of the key). `npm run check` lists missing, stale and mismatched entries.
+3. Do not name a variable `t` in the dashboard script (it shadows the translation function).
+4. Static header markup: add `data-t` (own text) / `data-t="title,placeholder"` (attributes) instead.
+
 ## Conventions
 
 - ES modules `.mjs`, Node built-ins only (`node:fs`, `node:sqlite`, `fetch`…). Ask the user before adding a dependency.
-- Short code, pure functions; comments and docs in English, UI/log text in Vietnamese.
+- Short code, pure functions; comments and docs in English, UI text in Vietnamese through `t()`/`tr()` (translated in `src/core/dict-*.mjs`).
 - Times stored as epoch ms; days as `YYYY-MM-DD` in local time (`localDay()`).
 - Changing a flow → update the Mermaid diagrams in `README.md` / `docs/PLAN.md`.
 
