@@ -109,7 +109,7 @@ a { color: var(--link); }
 .section-h { font-size: 13px; font-weight: 700; color: var(--text-secondary); margin: 6px 0 8px; text-transform: uppercase; letter-spacing: .04em; }
 .heat { display: flex; gap: 10px; overflow-x: auto; }
 .heat .wd { display: grid; grid-template-rows: 14px repeat(7, 13px); gap: 3px; font-size: 10px; color: var(--text-muted); }
-.heat .wd span { line-height: 13px; }
+.heat .wd span { line-height: inherit; }
 .heat-legend { display: flex; gap: 3px; align-items: center; font-size: 11px; color: var(--text-muted); justify-content: flex-end; margin-top: 6px; }
 .heat-legend i { width: 11px; height: 11px; border-radius: 2px; display: inline-block; }
 .crumb { display: inline-block; margin-bottom: 10px; color: var(--text-secondary); text-decoration: none; }
@@ -421,24 +421,27 @@ const pfilter = { status: 'all', group: 'all', q: '' };
 function heatLevel(v, max) { if (!v) return 0; const r = v / max; return r > .75 ? 5 : r > .5 ? 4 : r > .25 ? 3 : r > .1 ? 2 : 1; }
 // GitHub-style calendar: columns = weeks (Mon-first), rows = weekdays.
 function heatmap(el, rows, { weeks, unit = 'prompt' } = {}) {
-  weeks ??= Math.max(12, Math.min(53, Math.floor(((el.clientWidth || 700) - 40) / 16)));
+  // Fill the card: pick the week count (max 1 year), then stretch the cell size to the available width.
+  const avail = (el.clientWidth || 700) - 40;
+  weeks ??= Math.max(12, Math.min(53, Math.floor(avail / 16)));
+  const G = 3, P = Math.max(16, Math.min(28, Math.floor(avail / weeks))), C = P - G;
   const map = new Map(rows.map((r) => [r.day, r]));
   const max = Math.max(1, ...rows.map((r) => r.prompts));
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const start = new Date(today); start.setDate(start.getDate() - ((today.getDay() + 6) % 7) - (weeks - 1) * 7);
-  const C = 13, G = 3, W = weeks * (C + G), H = 14 + 7 * (C + G);
+  const W = weeks * P, H = 14 + 7 * P;
   let svg = `<svg width="${W}" height="${H}">`, lastMonth = -1, lastLabelW = -9;
   for (let w = 0; w < weeks; w++) {
     for (let d = 0; d < 7; d++) {
       const dt = new Date(start); dt.setDate(start.getDate() + w * 7 + d);
       if (dt > today) continue;
       const key = dt.toLocaleDateString('sv-SE'), r = map.get(key);
-      if (d === 0 && dt.getMonth() !== lastMonth) { lastMonth = dt.getMonth(); if (w - lastLabelW >= 3 || lastLabelW < -1) { lastLabelW = w; svg += `<text x="${w * (C + G)}" y="10">Th${dt.getMonth() + 1}</text>`; } }
+      if (d === 0 && dt.getMonth() !== lastMonth) { lastMonth = dt.getMonth(); if (w - lastLabelW >= 3 || lastLabelW < -1) { lastLabelW = w; svg += `<text x="${w * P}" y="10">Th${dt.getMonth() + 1}</text>`; } }
       const tipHtml = `<b>${key}</b>` + (r ? `<div><span>Prompt</span><span>${r.prompts}</span></div>${r.cost ? `<div><span>${t('Chi phí')}</span><span>${usd(r.cost)}</span></div>` : ''}${r.names ? `<div style="display:block;margin-top:4px;color:var(--text-secondary)">${r.names.map(esc).join('<br>')}</div>` : ''}` : t('<div class="muted">Không hoạt động</div>'));
-      svg += `<rect x="${w * (C + G)}" y="${14 + d * (C + G)}" width="${C}" height="${C}" rx="2" fill="var(--heat-${heatLevel(r?.prompts, max)})" data-tip="${esc(tipHtml)}"/>`;
+      svg += `<rect x="${w * P}" y="${14 + d * P}" width="${C}" height="${C}" rx="2" fill="var(--heat-${heatLevel(r?.prompts, max)})" data-tip="${esc(tipHtml)}"/>`;
     }
   }
-  el.innerHTML = `<div class="heat"><div class="wd"><span></span><span>${t('T2')}</span><span></span><span>${t('T4')}</span><span></span><span>${t('T6')}</span><span></span><span>${t('CN')}</span></div>${svg}</svg></div>
+  el.innerHTML = `<div class="heat"><div class="wd" style="grid-template-rows:14px repeat(7,${C}px);gap:${G}px;line-height:${C}px"><span></span><span>${t('T2')}</span><span></span><span>${t('T4')}</span><span></span><span>${t('T6')}</span><span></span><span>${t('CN')}</span></div>${svg}</svg></div>
     <div class="heat-legend">${t('Ít')} ${[0, 1, 2, 3, 4, 5].map((i) => `<i style="background:var(--heat-${i})"></i>`).join('')} ${t('Nhiều')} <span style="margin-left:8px">${t('(số')} ${unit}${t('/ngày)')}</span></div>`;
   bindTips(el);
 }
@@ -453,7 +456,7 @@ function sparkline(vals, w = 120, h = 26) {
 
 async function renderPortfolio() {
   const app = $('#app');
-  const [L, act, prof] = await Promise.all([api('/api/projects'), api('/api/activity?days=182'), api('/api/profile')]);
+  const [L, act, prof] = await Promise.all([api('/api/projects'), api('/api/activity?days=371'), api('/api/profile')]);
   const cnt = (st) => L.filter((p) => p.status === st).length;
   const days28 = act.filter((r) => Date.parse(r.day) >= Date.now() - 28 * 864e5).length;
   const cost30 = L.reduce((a, p) => a + p.cost_30, 0);
