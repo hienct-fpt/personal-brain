@@ -430,17 +430,25 @@ function heatmap(el, rows, { weeks, unit = 'prompt' } = {}) {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const start = new Date(today); start.setDate(start.getDate() - ((today.getDay() + 6) % 7) - (weeks - 1) * 7);
   const W = weeks * P, H = 14 + 7 * P;
-  let svg = `<svg width="${W}" height="${H}">`, lastMonth = -1, lastLabelW = -9;
+  let svg = `<svg width="${W}" height="${H}">`, lastMonth = -1;
+  const labels = []; // month labels {w, dt}; a cramped leading partial month gives way to the next one
   for (let w = 0; w < weeks; w++) {
     for (let d = 0; d < 7; d++) {
       const dt = new Date(start); dt.setDate(start.getDate() + w * 7 + d);
       if (dt > today) continue;
       const key = dt.toLocaleDateString('sv-SE'), r = map.get(key);
-      if (d === 0 && dt.getMonth() !== lastMonth) { lastMonth = dt.getMonth(); if (w - lastLabelW >= 3 || lastLabelW < -1) { lastLabelW = w; svg += `<text x="${w * P}" y="10">Th${dt.getMonth() + 1}</text>`; } }
+      if (d === 0 && dt.getMonth() !== lastMonth) {
+        lastMonth = dt.getMonth();
+        const prev = labels.at(-1);
+        if (prev && w - prev.w < 3) { if (labels.length === 1) labels[0] = { w, dt: new Date(dt) }; }
+        else labels.push({ w, dt: new Date(dt) });
+      }
       const tipHtml = `<b>${key}</b>` + (r ? `<div><span>Prompt</span><span>${r.prompts}</span></div>${r.cost ? `<div><span>${t('Chi phí')}</span><span>${usd(r.cost)}</span></div>` : ''}${r.names ? `<div style="display:block;margin-top:4px;color:var(--text-secondary)">${r.names.map(esc).join('<br>')}</div>` : ''}` : t('<div class="muted">Không hoạt động</div>'));
       svg += `<rect x="${w * P}" y="${14 + d * P}" width="${C}" height="${C}" rx="2" fill="var(--heat-${heatLevel(r?.prompts, max)})" data-tip="${esc(tipHtml)}"/>`;
     }
   }
+  // The grid spans a year, so the same month can appear at both ends: show the year on the first label and on January.
+  svg += labels.map(({ w, dt }, i) => `<text x="${w * P}" y="10">Th${dt.getMonth() + 1}${i === 0 || dt.getMonth() === 0 ? ` ${dt.getFullYear()}` : ''}</text>`).join('');
   el.innerHTML = `<div class="heat"><div class="wd" style="grid-template-rows:14px repeat(7,${C}px);gap:${G}px;line-height:${C}px"><span></span><span>${t('T2')}</span><span></span><span>${t('T4')}</span><span></span><span>${t('T6')}</span><span></span><span>${t('CN')}</span></div>${svg}</svg></div>
     <div class="heat-legend">${t('Ít')} ${[0, 1, 2, 3, 4, 5].map((i) => `<i style="background:var(--heat-${i})"></i>`).join('')} ${t('Nhiều')} <span style="margin-left:8px">${t('(số')} ${unit}${t('/ngày)')}</span></div>`;
   bindTips(el);
