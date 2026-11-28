@@ -32,8 +32,11 @@ Go down this list and stop at the first option that works for the project:
 | 2 | **Type / schema** | make an invalid state unrepresentable; required field; branded ID type; DB constraint |
 | 3 | **Lint / static rule** | ban an import, a function, a pattern (`no-restricted-imports`, `no-restricted-syntax`, ruff/eslint/semgrep rule, a grep in the check script) |
 | 4 | **Test or CI check** | regression test; a script in `npm test`/`make check` that fails on the bad pattern; a CI step |
-| 5 | **Hook** | a pre-commit or agent hook that blocks the action |
-| 6 | **Prose** (`CLAUDE.md`, a skill, a code comment) | only when 1–5 are not possible; keep it to one specific, checkable line |
+| 5 | **Permission deny rule** (agent actions) | `permissions.deny` in `.claude/settings.json`, e.g. `Bash(git push --force:*)`, `Edit(migrations/**)`, `Read(.env)` |
+| 6 | **Hook** | a pre-commit hook, or an agent hook (`PreToolUse`) that blocks the action |
+| 7 | **Prose** (`CLAUDE.md`, a skill, a code comment) | only when 1–6 are not possible; keep it to one specific, checkable line |
+
+For agent hooks: to block, the hook must **exit with code 2** (stderr goes back to the agent); exit 1 only shows an error and lets the action through. Make it **fail closed**: if the hook itself breaks (missing file, bad JSON, wrong working directory), exit 2, not 0. Call scripts by absolute path or via `$CLAUDE_PROJECT_DIR`, never a relative path, because the hook inherits the agent's current directory.
 
 Look at what the project already uses (its linter config, test runner, check script, CI workflow) and extend that. Do not add a new tool for a single rule unless the user agrees.
 
@@ -52,6 +55,7 @@ Ask before editing shared config (lint config, CI, hooks) or doing a design chan
 
 - Make the change, then show the check failing on a small bad example (a temp file or a reverted line) and passing on the real code. Remove the temp example afterwards.
 - Run the project's normal checks (see `verify-before-done`) so the new rule does not break unrelated code. If it flags existing code, list the hits and ask whether to fix them or scope the rule.
+- For a deny rule or hook, prove it the same way: try the forbidden action once and show that it is blocked.
 - If you fell back to prose, write one line in the matching section of `CLAUDE.md`/`AGENTS.md` and say why nothing stronger fit.
 
 ## 5. Report

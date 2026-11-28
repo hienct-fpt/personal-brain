@@ -7,6 +7,18 @@ description: Checklist to verify a change before saying it is done — run the p
 
 Static checks show the code builds; they do not show the change works. You are the one who has to verify it — do not hand that to the user, and do not trust a conclusion (yours or a subagent's) that no evidence backs up.
 
+## 0. Size the risk
+
+Decide how deep to go before you start, and say which tier you picked:
+
+| Tier | Typical change | Required |
+| --- | --- | --- |
+| **Low** | docs, comments, copy/labels, styling, test-only changes | static checks (step 2) + diff review (step 4) |
+| **Medium** | logic in one module, a new endpoint/screen, a bug fix | all steps, including runtime (step 3) with one edge case |
+| **High** | schema or data migration, auth/permissions, deleting or rewriting data, money, concurrency, config used in production, release/deploy scripts, a change spread across many modules | all steps, a failure-path check at runtime, **and** an independent review by a fresh context (the `code-reviewer` agent if installed) before calling it done |
+
+When unsure, pick the higher tier. If the change touches several tiers, use the highest.
+
 ## 1. Find the project's checks
 
 Look in this order and use what exists — do not invent commands:
@@ -46,6 +58,7 @@ When a screenshot, trace or log is ambiguous, say so and look for a second, more
 
 ## 5. Report
 
+- The risk tier, and for **High** the reviewer's findings and what you did about each.
 - Each check: command → pass/fail. On failure, the first relevant error (`file:line`) and your assessment.
 - What you did at runtime and what you saw (the request and response, the page text, the output line).
 - An **evidence level** for the change as a whole:

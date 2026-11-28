@@ -27,6 +27,7 @@ description: Disciplined bug-fixing process — reproduce, isolate the failing l
 
 - Add or extend a test/check that fails before the fix and passes after.
 - If no test harness exists, leave a reproducible command in the report.
+- If the bug belongs to a class that can happen again elsewhere (the same misuse of an API, a missing field in another place, a mistake the agent has made before), one test is not enough: use the `codify-correction` skill to block the whole class (type, lint rule, check, deny rule).
 
 ## 5. Report
 
