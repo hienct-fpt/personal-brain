@@ -159,7 +159,7 @@ Launched by Claude Code per session (`claude mcp add --scope user`). The default
 │  └─ providers.mjs     # Anthropic (SDK), OpenAI, Gemini, Azure OpenAI, OpenAI-compatible (fetch)
 ├─ server.mjs           # HTTP server + JSON API
 ├─ kit.mjs              # brain kit list|add|remove: copy the starter kit into <project>/.claude or ~/.claude
-├─ kit/                 # starter kit: skills/ (brain-recall, bugfix-flow, verify-before-done), agents/ (code-reviewer, test-runner, brain-researcher), commands/ (brain, recap, check, commit-msg)
+├─ kit/                 # starter kit: skills/ (brain-recall, bugfix-flow, verify-before-done, create-verification, codify-correction), agents/ (code-reviewer, test-runner, brain-researcher), commands/ (brain, recap, check, commit-msg)
 ├─ mcp.mjs              # read-only stdio MCP server for Claude Code (registered with claude mcp add)
 ├─ service.mjs          # brain start|stop|restart|status|autostart (background, HKCU Run)
 ├─ hook-sessionend.mjs  # SessionEnd hook: start ingest in the background and exit immediately

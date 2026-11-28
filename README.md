@@ -137,7 +137,9 @@ Sample skills, subagents and slash commands you can copy into any project's `.cl
 | --- | --- | --- |
 | skill | `brain-recall` | pulls prior context for the current project from Personal Brain (MCP) before non-trivial work |
 | skill | `bugfix-flow` | reproduce → isolate → fix root cause → regression check → honest report |
-| skill | `verify-before-done` | finds and runs the project's own lint/test/build commands, reviews the diff |
+| skill | `verify-before-done` | runs the project's own lint/test/build, checks the change in the running app, reviews the diff, reports an evidence level |
+| skill | `create-verification` | writes `.claude/verification.md`: how to start and drive the app, logs, test data, and a feature map of UI paths |
+| skill | `codify-correction` | turns a correction you gave the agent (also repeated ones found in the brain) into a type, lint rule, test or CI check instead of another CLAUDE.md line |
 | agent | `code-reviewer` | read-only review of uncommitted changes (sonnet) |
 | agent | `test-runner` | runs checks, returns a compact pass/fail summary (haiku) |
 | agent | `brain-researcher` | searches your history via the MCP tools, returns a dated brief (haiku) |

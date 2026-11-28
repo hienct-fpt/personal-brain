@@ -87,6 +87,8 @@ brain kit remove <name>    # remove unmodified copies
 | --- | --- | --- |
 | skill | `brain-recall` | pulls prior project context from the brain before non-trivial work |
 | skill | `bugfix-flow`, `verify-before-done` | bug-fix process, and checks before declaring done |
+| skill | `create-verification` | writes the project's runtime verification recipe (`.claude/verification.md`) |
+| skill | `codify-correction` | turns agent corrections into deterministic checks instead of more prose |
 | agent | `brain-researcher`, `code-reviewer`, `test-runner` | history lookup, diff review, compact test runs |
 | command | `/brain`, `/recap`, `/check`, `/commit-msg` | project brief, handoff recap, run checks, draft commit message |
 
