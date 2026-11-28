@@ -62,7 +62,7 @@ Ask before editing shared config (lint config, CI, hooks) or doing a design chan
 
 - One line per correction: mistake → guardrail (level, file) → proof (command + result).
 - Candidates you did not codify, and why.
-- Old prose rules in `CLAUDE.md` that the new check makes redundant (suggest removing them; do not delete without asking).
+- Old prose rules in `CLAUDE.md` that the new check makes redundant (suggest removing them; do not delete without asking). For a wider clean-up, use the `prune-instructions` skill.
 
 ## Rules
 

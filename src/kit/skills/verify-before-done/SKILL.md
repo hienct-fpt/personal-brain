@@ -68,3 +68,4 @@ When a screenshot, trace or log is ambiguous, say so and look for a second, more
   - **not verified** — say why (no way to run it, missing dependency, needs credentials)
 - Never claim something passed that you did not run. If a check could not run, say why.
 - If you had to correct the same kind of mistake more than once, suggest turning it into a check (`codify-correction` skill).
+- Opening a PR or handing the work over next? This report is the Verification part of the `evidence-packet` skill.
