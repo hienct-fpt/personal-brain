@@ -1,6 +1,6 @@
 {
   "name": "personal-brain",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "private": true,
   "license": "MIT",
   "description": "Local dashboard of what you did with Claude Code: projects, knowledge, AI token/cost usage",
