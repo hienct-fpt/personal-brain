@@ -181,7 +181,7 @@ function project(name) {
   const meta = projects().find((p) => p.project === name) ?? {};
   return {
     project: name, sessions, norm: locNorm(), status: meta.status, group: meta.group, first_active: meta.first_active, last_active: meta.last_active,
-    activity: activity(name, 182),
+    activity: activity(name, 371),
     summary: summary ? { ...summary, content: JSON.parse(summary.content) } : null,
     summarizing: state.summarizing.has(name),
     files: [...fileCount].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([path, sessions]) => ({ path, sessions })),

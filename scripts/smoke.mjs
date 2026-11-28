@@ -242,7 +242,7 @@ ok('GET /api/skills', skApi.status === 200 && Array.isArray(skApi.body?.skills) 
   ok('brain kit --dry-run không ghi gì', dry.status === 0 && dry.stdout.includes('sẽ thêm') && !dry.stdout.includes('đã thêm') && !existsSync(join(tmp, '.claude')));
   const add = kit('add', 'all');
   const dot = join(tmp, '.claude');
-  ok('brain kit add all', add.status === 0 && existsSync(join(dot, 'skills', 'brain-recall', 'SKILL.md')) && existsSync(join(dot, 'agents', 'code-reviewer.md')) && existsSync(join(dot, 'commands', 'recap.md')), add.stderr.trim());
+  ok('brain kit add all', add.status === 0 && existsSync(join(dot, 'skills', 'brain-recall', 'SKILL.md')) && existsSync(join(dot, 'skills', 'codify-correction', 'SKILL.md')) && existsSync(join(dot, 'skills', 'create-verification', 'SKILL.md')) && existsSync(join(dot, 'skills', 'prune-instructions', 'SKILL.md')) && existsSync(join(dot, 'skills', 'evidence-packet', 'SKILL.md')) && existsSync(join(dot, 'agents', 'code-reviewer.md')) && existsSync(join(dot, 'commands', 'recap.md')), add.stderr.trim());
   ok('brain kit add lần 2 → giống hệt', !kit('add', 'all').stdout.includes('đã thêm'));
   appendFileSync(join(dot, 'commands', 'recap.md'), '\nmine\n');
   const rm = kit('remove', 'all');

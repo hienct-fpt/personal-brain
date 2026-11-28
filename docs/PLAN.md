@@ -1,6 +1,6 @@
 # Personal Brain — implementation plan (self-built version)
 
-> Created: 2026-11-09 · Status: **v0.9.0 — v1 working + 🩺 skill health (dead skills, context cost, lint, new-skill candidates, AI-drafted skills, restorable removal) + 💡 optimization tips + background mode (`brain start`) + MCP server for Claude Code + FTS5 search + GitHub Copilot (CLI + VS Code Chat)** (local dashboard reading Claude Code and Copilot history)
+> Created: 2026-11-09 · Status: **v0.9.1 — v1 working + 📏 AI usage effectiveness (code lines per session, $ and hours per 1,000 code lines, rework, norm coloring) + 🌐 UI languages vi/en/ja + 🩺 skill health (dead skills, context cost, lint, new-skill candidates, AI-drafted skills, restorable removal) + 💡 optimization tips + background mode (`brain start`) + MCP server for Claude Code + FTS5 search + GitHub Copilot (CLI + VS Code Chat)** (local dashboard reading Claude Code and Copilot history)
 
 ## 1. Goals
 
@@ -159,7 +159,7 @@ Launched by Claude Code per session (`claude mcp add --scope user`). The default
 │  └─ providers.mjs     # Anthropic (SDK), OpenAI, Gemini, Azure OpenAI, OpenAI-compatible (fetch)
 ├─ server.mjs           # HTTP server + JSON API
 ├─ kit.mjs              # brain kit list|add|remove: copy the starter kit into <project>/.claude or ~/.claude
-├─ kit/                 # starter kit: skills/ (brain-recall, bugfix-flow, verify-before-done), agents/ (code-reviewer, test-runner, brain-researcher), commands/ (brain, recap, check, commit-msg)
+├─ kit/                 # starter kit: skills/ (brain-recall, bugfix-flow, verify-before-done, create-verification, codify-correction, prune-instructions, evidence-packet), agents/ (code-reviewer, test-runner, brain-researcher), commands/ (brain, recap, check, commit-msg)
 ├─ mcp.mjs              # read-only stdio MCP server for Claude Code (registered with claude mcp add)
 ├─ service.mjs          # brain start|stop|restart|status|autostart (background, HKCU Run)
 ├─ hook-sessionend.mjs  # SessionEnd hook: start ingest in the background and exit immediately
