@@ -9,6 +9,7 @@
 //   --no-shim           don't put a `brain` command on PATH
 //   --no-mcp            don't register the read-only MCP server "personal-brain" (needs the `claude` CLI)
 //   --no-copilot        don't register it for GitHub Copilot (~/.copilot/mcp-config.json, VS Code user mcp.json)
+//   --no-antigravity    don't register it for Google Antigravity (~/.gemini/config/mcp_config.json)
 //   --no-ingest        don't run the first ingest after installing
 //   --dry-run           print what would happen, change nothing
 //
@@ -167,6 +168,34 @@ if (!flag('--no-mcp') && !flag('--no-copilot')) {
   }
 }
 
+// ---------- 5d. MCP server for Google Antigravity (~/.gemini/config/mcp_config.json), only if Antigravity is present ----------
+if (!flag('--no-mcp') && !flag('--no-antigravity')) {
+  const gemini = join(homedir(), '.gemini');
+  const present = ['config', 'antigravity', 'antigravity-ide', 'antigravity-cli'].some((d) => existsSync(join(gemini, d)));
+  if (present) {
+    step('MCP server personal-brain cho Google Antigravity');
+    const file = join(gemini, 'config', 'mcp_config.json');
+    const entry = { command: process.execPath, args: ['--no-warnings', join(DIR, 'mcp.mjs')] };
+    let cfg = {}, ok = true;
+    if (existsSync(file)) {
+      try { cfg = JSON.parse(readFileSync(file, 'utf8')); }
+      catch { ok = false; info(`⚠ ${file} có comment hoặc JSON lỗi — bỏ qua. Thêm tay vào "mcpServers": "personal-brain": ${JSON.stringify(entry)}`); }
+    }
+    if (ok) {
+      if (JSON.stringify(cfg.mcpServers?.['personal-brain']) === JSON.stringify(entry)) info(`${file}: đã có (giữ nguyên)`);
+      else {
+        cfg.mcpServers = { ...(cfg.mcpServers ?? {}), 'personal-brain': entry };
+        if (!DRY) {
+          mkdirSync(dirname(file), { recursive: true });
+          if (existsSync(file)) cpSync(file, `${file}.${Date.now()}.bak`);
+          writeFileSync(file, JSON.stringify(cfg, null, 2) + '\n');
+        }
+        info(`${DRY ? 'sẽ đăng ký' : 'đã đăng ký'} → ${file}`);
+      }
+    }
+  }
+}
+
 // ---------- 6. `brain` command on PATH ----------
 if (!flag('--no-shim')) {
   step('Lệnh `brain`');
@@ -189,7 +218,7 @@ if (!flag('--no-shim')) {
 
 // ---------- 7. first ingest ----------
 if (!flag('--no-ingest') && !DRY) {
-  step('Đọc transcript Claude Code + GitHub Copilot lần đầu (có thể mất ~1–2 phút)');
+  step('Đọc transcript Claude Code + GitHub Copilot + Antigravity lần đầu (có thể mất ~1–2 phút)');
   const r = spawnSync(process.execPath, ['--no-warnings', join(DIR, 'ingest', 'ingest.mjs')], { cwd: DIR, stdio: 'inherit' });
   if (r.status !== 0) info('⚠ ingest lỗi — có thể chạy lại bằng `brain ingest`');
 }

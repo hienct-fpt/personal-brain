@@ -4,19 +4,18 @@ import { createReadStream, readdirSync, statSync, existsSync, readFileSync } fro
 import { createInterface } from 'node:readline';
 import { join, basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { openDb, loadConfig, projectOf, isExcluded, redact, localDay, MEMORY_TYPES } from '../core/lib.mjs';
+import { openDb, loadConfig, projectOf, isExcluded, redact, localDay, MEMORY_TYPES, fileKind, countLines } from '../core/lib.mjs';
 import { rebuildSearchIndex } from '../query/query.mjs';
 import { ingestExtensions, usageOfToolUse } from './extensions.mjs';
 import { listCopilotSessions, parseCopilotCli, parseCopilotVscode } from './copilot.mjs';
+import { listAntigravitySessions, parseAntigravity } from './antigravity.mjs';
 
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 // Bump to force a one-time full re-ingest when parseSession starts extracting new data from old transcripts.
 const INGEST_VERSION = 3; // 1 = skill/agent/command usage (ext_usage), 2 = sessions.source + GitHub Copilot, 3 = lines_code/doc/other
-const DOC_EXT = /\.(md|mdx|txt|rst|adoc|docx?|pptx?|xlsx?|pdf|csv)$/i;
-const CODE_EXT = /\.(m?[jt]sx?|py|java|kt|go|rs|cs|php|rb|sh|ps1|cmd|bat|sql|html?|css|scss|json|ya?ml|toml|ipynb|rpg\w*|sqlrpgle|cbl|cob|clp?)$/i;
 
-export const fileKind = (p) => (DOC_EXT.test(p) ? 'doc' : CODE_EXT.test(p) ? 'code' : 'other');
-const nLines = (s) => (typeof s === 'string' && s ? s.replace(/\n$/, '').split('\n').length : 0);
+export { fileKind };
+const nLines = countLines;
 
 // Lines added by one Edit/Write/MultiEdit/NotebookEdit tool call (Write = whole content; Edit = new_string).
 export function addedLines(name, input = {}) {
@@ -140,7 +139,7 @@ function writeSession(db, s, r, cfg) {
 
   const msgs = [...r.msgs.values()];
   const reported = r.costState?.modelUsage ?? null;
-  const copilot = r.source && r.source !== 'claude';
+  const external = r.source && r.source !== 'claude';
   // Distribute each model's reported cost across its messages by token-units.
   if (reported) {
     for (const [model, mu] of Object.entries(reported)) {
@@ -169,10 +168,10 @@ function writeSession(db, s, r, cfg) {
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
     s.id, project, r.cwd, r.customTitle ?? r.title ?? r.prompts[0]?.text.slice(0, 80) ?? null,
     r.start, r.end, r.prompts.length, r.turns,
-    copilot ? msgs.reduce((a, x) => a + (x.cost ?? 0), 0) : reported ? r.costState.totalCostUSD : null,
-    copilot ? 'copilot' : reported ? 'reported' : 'none',
+    external ? msgs.reduce((a, x) => a + (x.cost ?? 0), 0) : reported ? r.costState.totalCostUSD : null,
+    r.costSource ?? (external ? 'copilot' : reported ? 'reported' : 'none'),
     r.lines?.added ?? r.costState?.totalLinesAdded ?? null, r.lines?.removed ?? r.costState?.totalLinesRemoved ?? null,
-    JSON.stringify(r.tools), JSON.stringify([...r.files]), r.toolErrors, r.subagents, copilot ? r.source : null,
+    JSON.stringify(r.tools), JSON.stringify([...r.files]), r.toolErrors, r.subagents, external ? r.source : null,
     r.loc ? r.loc.code : null, r.loc ? r.loc.doc : null, r.loc ? r.loc.other : null); // Copilot sources: only totals, no split
   return project;
 }
@@ -233,15 +232,21 @@ export async function ingest({ full = false, log = console.log } = {}) {
   const ver = db.prepare('PRAGMA user_version').get().user_version;
   if (full || ver < INGEST_VERSION) db.exec('DELETE FROM ingest_state');
   const t0 = Date.now();
-  const sessions = listSessions(cfg.claudeProjectsDir);
+  const sessions = existsSync(cfg.claudeProjectsDir) ? listSessions(cfg.claudeProjectsDir) : [];
   const copilot = listCopilotSessions(cfg);
+  const antigravity = listAntigravitySessions(cfg);
   const state = new Map(db.prepare('SELECT session_id, signature FROM ingest_state').all().map((r) => [r.session_id, r.signature]));
   const dirCwd = new Map();
   let changed = 0;
-  for (const s of [...sessions, ...copilot]) {
+  for (const s of [...sessions, ...copilot, ...antigravity]) {
     if (state.get(s.id) === s.signature) continue;
     let r;
-    try { r = s.kind === 'cli' ? await parseCopilotCli(s, cfg) : s.kind === 'vscode' ? parseCopilotVscode(s, cfg) : await parseSession(s, cfg); }
+    try {
+      r = s.kind === 'cli' ? await parseCopilotCli(s, cfg)
+        : s.kind === 'vscode' ? parseCopilotVscode(s, cfg)
+        : s.kind === 'antigravity' ? await parseAntigravity(s, cfg)
+        : await parseSession(s, cfg);
+    }
     catch (e) { log(`! ${s.id}: ${e.message}`); continue; }
     db.exec('BEGIN');
     try {
@@ -256,20 +261,22 @@ export async function ingest({ full = false, log = console.log } = {}) {
   for (const s of sessions) if (!dirCwd.has(s.dir) && byId.get(s.id)) dirCwd.set(s.dir, byId.get(s.id));
   const enc = (p) => p.replace(/[^a-zA-Z0-9]/g, '-').toLowerCase();
   const known = new Map(candidateCwds(cfg, db).map((p) => [enc(p), p]));
-  for (const dir of readdirSync(cfg.claudeProjectsDir)) {
-    if (!dirCwd.has(dir) && known.has(dir.toLowerCase())) dirCwd.set(dir, known.get(dir.toLowerCase()));
+  if (existsSync(cfg.claudeProjectsDir)) {
+    for (const dir of readdirSync(cfg.claudeProjectsDir)) {
+      if (!dirCwd.has(dir) && known.has(dir.toLowerCase())) dirCwd.set(dir, known.get(dir.toLowerCase()));
+    }
   }
 
   db.exec('BEGIN');
   estimateMissingCosts(db);
-  ingestKnowledge(db, cfg, dirCwd);
+  if (existsSync(cfg.claudeProjectsDir)) ingestKnowledge(db, cfg, dirCwd);
   ingestExtensions(db, cfg, [...known.values()]);
   rebuildSearchIndex(db);
   db.exec('COMMIT');
   if (ver < INGEST_VERSION) db.exec(`PRAGMA user_version = ${INGEST_VERSION}`);
   const n = db.prepare('SELECT COUNT(*) n FROM sessions').get().n;
   db.close();
-  log(`ingest: ${changed} session thay đổi / ${sessions.length} transcript Claude + ${copilot.length} Copilot, ${n} session trong DB, ${Date.now() - t0} ms`);
+  log(`ingest: ${changed} session thay đổi / ${sessions.length} Claude + ${copilot.length} Copilot + ${antigravity.length} Antigravity, ${n} session trong DB, ${Date.now() - t0} ms`);
   return { changed, total: n };
 }
 

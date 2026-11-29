@@ -1,8 +1,10 @@
-// Inventory of Claude Code extensions on disk: skills (skills/<name>/SKILL.md), subagents (agents/**/*.md)
-// and slash commands (commands/**/*.md) from the user dir, claude.ai-synced skills, installed plugins and every
-// project's .claude/ folder. Each entry gets a deterministic summary: frontmatter description + heading outline.
+// Inventory of Claude Code and Antigravity extensions on disk: skills (skills/<name>/SKILL.md), subagents (agents/**/*.md)
+// and slash commands (commands/**/*.md) from user dirs (~/.claude, ~/.gemini/config, ~/.gemini, ~/.agents),
+// claude.ai-synced skills, installed plugins and every project's .claude/ / .agents/ / .agent/ folder.
+// Each entry gets a deterministic summary: frontmatter description + heading outline.
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { join, dirname, relative, resolve } from 'node:path';
+import { homedir } from 'node:os';
 import { projectOf, isExcluded, redact } from '../core/lib.mjs';
 
 const META_KEYS = ['model', 'tools', 'allowed-tools', 'argument-hint', 'disable-model-invocation', 'user-invocable'];
@@ -93,21 +95,41 @@ export function scanExtensions(cfg, cwds) {
   const claudeDir = dirname(cfg.claudeProjectsDir);
   const out = [];
   const guard = (fn) => { try { fn(); } catch (e) { console.error('extensions:', e.message); } };
-  guard(() => scanRoot(claudeDir, { scope: 'user' }, out));
+  const seen = new Set();
+  const scanOnce = (root, src) => {
+    const key = resolve(root).toLowerCase();
+    if (seen.has(key) || !existsSync(root)) return;
+    seen.add(key);
+    guard(() => scanRoot(root, src, out));
+  };
+
+  scanOnce(claudeDir, { scope: 'user' });
   // claude.ai-synced skills: skills/synced/<bucket>/<skill>/SKILL.md
   for (const b of subdirs(join(claudeDir, 'skills', 'synced'))) guard(() => {
     const root = join(claudeDir, 'skills', 'synced', b);
     for (const d of subdirs(root)) { const f = join(root, d, 'SKILL.md'); if (existsSync(f)) out.push(entry('skill', f, d, { scope: 'synced' })); }
   });
   for (const p of pluginRoots(claudeDir)) guard(() => scanRoot(p.path, { scope: 'plugin', plugin: p.id }, out));
-  const seen = new Set([resolve(claudeDir).toLowerCase()]);
+
+  // Antigravity global customization roots: ~/.gemini/config, ~/.gemini, ~/.agents, plus ~/.gemini/antigravity/global_skills & plugins
+  if (cfg.antigravityDir) {
+    for (const r of [join(cfg.antigravityDir, 'config'), cfg.antigravityDir, join(homedir(), '.agents')]) {
+      scanOnce(r, { scope: 'user' });
+    }
+    const agyGlobal = join(cfg.antigravityDir, 'antigravity', 'global_skills');
+    for (const d of subdirs(agyGlobal)) guard(() => {
+      const f = join(agyGlobal, d, 'SKILL.md');
+      if (existsSync(f)) out.push(entry('skill', f, d, { scope: 'user' }));
+    });
+    const agyPlugins = join(cfg.antigravityDir, 'config', 'plugins');
+    for (const d of subdirs(agyPlugins)) guard(() => scanRoot(join(agyPlugins, d), { scope: 'plugin', plugin: d }, out));
+  }
+
+  const projectDirs = cfg.antigravityDir ? ['.claude', '.agents', '.agent'] : ['.claude'];
   for (const cwd of cwds) {
-    const root = resolve(cwd, '.claude');
-    if (seen.has(root.toLowerCase()) || !existsSync(root)) continue;
-    seen.add(root.toLowerCase());
     const project = projectOf(cwd, cfg);
     if (isExcluded(project, cfg)) continue;
-    guard(() => scanRoot(root, { scope: 'project', project }, out));
+    for (const sub of projectDirs) scanOnce(resolve(cwd, sub), { scope: 'project', project });
   }
   return out;
 }

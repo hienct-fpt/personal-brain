@@ -1,6 +1,6 @@
 # Personal Brain
 
-A local dashboard that pulls together what you have done with **Claude Code** and **GitHub Copilot** (Copilot CLI + VS Code Copilot Chat), plus a read-only MCP server so Claude Code itself can look things up in that history:
+A local dashboard that pulls together what you have done with **Claude Code**, **GitHub Copilot** (Copilot CLI + VS Code Copilot Chat) and **Google Antigravity** (App, IDE and CLI), plus a read-only MCP server so any of them can look things up in that history:
 
 - **Projects**: what you are working on, what is done, decisions, knowledge. Includes an activity heatmap, a weekly timeline, a Kanban board and AI summaries.
 - **AI usage**: tokens, models, cost by day / project / model / hour of day; cache hit rate, tool errors, subagents. An **AI usage effectiveness** card shows 4 boxes: cost per 1,000 code lines, active hours per 1,000 code lines (both colored against your own projects, P25/P75), rework and tool-error rate. The per-project figures are on each project page. Each project page also shows **hours per 1,000 code lines** (time working with AI: gaps between API calls ≤ 30 min; shown next to the IPA/SEC median of 3.76 SLOC/person-hour ≈ 266 h/KLOC, which covers all 5 phases and all people, so it is a reference, not a like-for-like comparison) and **$ per 1,000 code lines** (lines added by Edit/Write, documents like `.md`/`.docx` excluded, so doc-heavy projects are not flattered). Only Claude Code sessions are measured; after upgrading, the first ingest re-reads all transcripts once to fill it.
@@ -8,7 +8,7 @@ A local dashboard that pulls together what you have done with **Claude Code** an
 - **🧩 Skills**: which skills, subagents and slash commands exist on your machine (user, claude.ai-synced, plugins, every project's `.claude/`) and which ones you actually use — call counts, sessions, last use, projects — each with a content summary (frontmatter description + heading outline). On top, **🩺 Skill health** tells you what to do about them: skills that are never used (and the context tokens they cost every session), description lint (too vague, no "use when…", too long, near-duplicates), and **new-skill candidates** — prompts you keep retyping — with a "Soạn skill" button that has your AI provider draft a `SKILL.md` you can edit and install (never overwrites). A "Gỡ" button moves an unused skill to `removed-skills/` in the app folder (restorable). For a symlinked/junctioned skill only the link is removed — the linked folder is never touched and its path is saved in `LINK.txt`. Plugin and claude.ai-synced skills are never touched.
 - **Personal knowledge for Claude**: Claude Code can search your past sessions, prompts, memory files and AI summaries from any project via MCP.
 
-Data is read straight from Claude Code transcripts (`~/.claude/projects`), Copilot CLI sessions (`~/.copilot/session-state`) and VS Code Copilot Chat history (`<VS Code user dir>/workspaceStorage/*/chatSessions`), stored in SQLite (`node:sqlite`) and **stays on your machine**.
+Data is read straight from Claude Code transcripts (`~/.claude/projects`), Copilot CLI sessions (`~/.copilot/session-state`), VS Code Copilot Chat history (`<VS Code user dir>/workspaceStorage/*/chatSessions`) and Google Antigravity transcripts (`~/.gemini/antigravity*/brain/*/.system_generated/logs/transcript.jsonl`), stored in SQLite (`node:sqlite`) and **stays on your machine**.
 AI summaries are optional and support Anthropic (Claude), OpenAI, Google Gemini, Azure OpenAI and OpenAI-compatible APIs (OpenRouter, DeepSeek, Groq, Ollama…).
 
 The dashboard UI is in Vietnamese.
@@ -51,7 +51,7 @@ The installer does the following:
    - adds a **SessionEnd** hook: each session is saved into `brain.db` as soon as it ends, even if the dashboard is not running;
    - raises `cleanupPeriodDays` to at least **365**, so Claude Code does not delete transcripts after 30 days.
 6. Registers the read-only MCP server `personal-brain` with `claude mcp add --scope user`, so Claude Code can query the brain. Skipped if the `claude` command is not available.
-   It is also added (with a `.bak` backup) to `~/.copilot/mcp-config.json` (Copilot CLI) and to the VS Code user `mcp.json` (stable and Insiders), if those are installed.
+   It is also added (with a `.bak` backup) to `~/.copilot/mcp-config.json` (Copilot CLI), the VS Code user `mcp.json` (stable and Insiders), and `~/.gemini/config/mcp_config.json` (Google Antigravity), if those are installed.
 7. Puts a `brain` command on PATH: `%LOCALAPPDATA%\Microsoft\WindowsApps\brain.cmd` on Windows, `~/.local/bin/brain` on macOS/Linux.
 8. Reads the transcripts for the first time.
 
@@ -66,7 +66,7 @@ flowchart TD
   E -- yes --> F["Write version.json"]
   F --> G["Edit ~/.claude/settings.json (.bak backup)<br/>SessionEnd hook + cleanupPeriodDays ≥ 365"]
   G --> G2["claude mcp add personal-brain<br/>(user scope, read-only)"]
-  G2 --> G3["Add personal-brain to Copilot CLI<br/>+ VS Code mcp.json (if present)"]
+  G2 --> G3["Add personal-brain to Copilot CLI,<br/>VS Code & Antigravity mcp configs (if present)"]
   G3 --> H["Put brain command on PATH"]
   H --> I["First ingest"]
   I --> J{"Old server running?"}
@@ -83,6 +83,7 @@ flowchart TD
 | `--no-shim` | Do not create the `brain` command |
 | `--no-mcp` | Do not register the `personal-brain` MCP server (anywhere) |
 | `--no-copilot` | Do not register it for Copilot CLI / VS Code |
+| `--no-antigravity` | Do not register it for Google Antigravity (`~/.gemini/config/mcp_config.json`) |
 | `--no-ingest` | Do not read transcripts after installing |
 | `--dry-run` | Only print what would happen, change nothing |
 
@@ -96,7 +97,7 @@ install.cmd                  # macOS/Linux: node scripts/install.mjs
 Only code files are replaced; `config.json`, `secrets.json`, `brain.db` and logs are kept.
 A dashboard running in the background is restarted automatically; one running in a terminal window must be stopped (Ctrl+C) and started again with `brain`. Check the installed version with `brain version`.
 
-**Uninstall**: `uninstall.cmd` (macOS/Linux: `node scripts/uninstall.mjs`) removes the hook, the `personal-brain` MCP server (Claude Code, Copilot CLI, VS Code) and the `brain` command, and deletes the code but keeps your data. Add `--purge` to delete the data too.
+**Uninstall**: `uninstall.cmd` (macOS/Linux: `node scripts/uninstall.mjs`) removes the hook, the `personal-brain` MCP server (Claude Code, Copilot CLI, VS Code, Antigravity) and the `brain` command, and deletes the code but keeps your data. Add `--purge` to delete the data too.
 You can then delete the cloned folder.
 
 ```mermaid
@@ -123,7 +124,7 @@ brain ingest [--full]      read new transcripts (--full: re-read everything)
 brain summarize "<proj>"   AI summary for one project
 brain version              installed version
 brain kit                  list the starter kit (sample skills / agents / slash commands)
-brain kit add <name…|all>  copy them into ./.claude  (--dir <project>, --user = ~/.claude, --force, --dry-run)
+brain kit add <name…|all>  copy them into ./.claude  (--dir <project>, --user = ~/.claude, --antigravity = .agents/ or ~/.gemini/config, --force, --dry-run)
 brain kit remove <name…>   remove them again (only unmodified copies unless --force)
 ```
 
@@ -169,13 +170,15 @@ Register manually (if you installed with `--no-mcp`, or `claude` was not availab
 claude mcp add --scope user personal-brain -- node --no-warnings "<install dir>/mcp.mjs"
 ```
 
-**GitHub Copilot** uses the same tools: the installer adds `personal-brain` to `~/.copilot/mcp-config.json` and the VS Code user `mcp.json`. Manual entries:
+**GitHub Copilot** and **Google Antigravity** use the same tools: the installer adds `personal-brain` to `~/.copilot/mcp-config.json`, the VS Code user `mcp.json`, and `~/.gemini/config/mcp_config.json`. Manual entries:
 
 ```jsonc
 // ~/.copilot/mcp-config.json
 { "mcpServers": { "personal-brain": { "type": "local", "command": "node", "args": ["--no-warnings", "<install dir>/mcp.mjs"], "tools": ["*"] } } }
 // VS Code: Command Palette → "MCP: Open User Configuration"
 { "servers": { "personal-brain": { "type": "stdio", "command": "node", "args": ["--no-warnings", "<install dir>/mcp.mjs"] } } }
+// Google Antigravity: ~/.gemini/config/mcp_config.json
+{ "mcpServers": { "personal-brain": { "command": "node", "args": ["--no-warnings", "<install dir>/mcp.mjs"] } } }
 ```
 
 `brain_project` gives the richest answer once the project has an AI summary (`brain summarize "<project>"`).
@@ -187,12 +190,13 @@ Data flow:
 flowchart LR
   T["Claude Code transcripts<br/>~/.claude/projects"] --> I["ingest/ingest.mjs"]
   CP["Copilot CLI ~/.copilot/session-state<br/>VS Code chatSessions"] -->|"copilot.mjs"| I
+  AG["Antigravity transcripts<br/>~/.gemini/antigravity*/brain"] -->|"antigravity.mjs"| I
   H["SessionEnd hook"] --> I
   I --> DB[("brain.db<br/>+ FTS5 index")]
   DB --> S["server.mjs<br/>127.0.0.1:4377"] --> UI["Dashboard"]
   S -->|"on start + periodically + ↻ button"| I
   S -->|"optional"| AI["AI summary<br/>(selected provider)"]
-  DB --> M["mcp.mjs (stdio, read-only)"] --> CC["Claude Code · Copilot CLI · VS Code<br/>brain_search / brain_related / brain_project<br/>brain_recent / brain_profile"]
+  DB --> M["mcp.mjs (stdio, read-only)"] --> CC["Claude Code · Copilot · Antigravity<br/>brain_search / brain_related / brain_project<br/>brain_recent / brain_profile"]
 ```
 
 **Language:** the dashboard speaks Vietnamese, English and Japanese — pick it in the box at the top right (stored as `uiLang` in `config.json`). The AI summary and drafted-skill language follows it. Dashboard text, optimization tips and API error messages are translated; the `brain` CLI output and MCP tool descriptions stay Vietnamese.
@@ -215,8 +219,12 @@ flowchart LR
 | `port`, `refreshMinutes` | Server port, interval for re-reading transcripts |
 | `copilotDir` | Copilot CLI home (default `~/.copilot`); `null` = don't read Copilot CLI sessions |
 | `vscodeUserDirs` | VS Code user dirs to read Copilot Chat from; `null` (default) = auto-detect stable + Insiders, `[]` = off |
+| `antigravityDir` | Google Antigravity root dir (default `~/.gemini`, scans `antigravity`, `antigravity-ide`, `antigravity-cli`); `null` = off |
+| `modelPrices` | Optional USD / 1M token overrides (`{ input, output, cacheRead, cacheWrite }`) for estimating cost of sources without reported USD (e.g. Antigravity) |
 
 GitHub Copilot notes: Copilot sessions are tagged *Copilot CLI* / *Copilot VS Code* in the dashboard and in MCP results, and their models are shown as `copilot · <model>`. Cost = AI credits × $0.01 (the rate Copilot publishes model prices in). Older VS Code chats did not record credits or tokens, so they count as $0. Copilot sessions are picked up by the periodic refresh (there is no SessionEnd hook for Copilot).
+
+Google Antigravity notes: Antigravity sessions are tagged *Antigravity* / *Antigravity IDE* / *Antigravity CLI*; effort suffixes (`-low` / `-medium` / `-high`) are stripped from model names so they merge with the same models from other tools. Transcripts record prompts, tokens (`input_tokens`, `cache_read_tokens`, `output_tokens` — implicit caching has no separate `cache_write` field), models, tool calls, subagents, skill reads, edited files and code lines; cost is estimated from tokens using API list prices (`modelPrices`, tagged `est.`). Skills in `~/.gemini/config/skills/`, `~/.gemini/skills/`, `~/.agents/skills/` and project `.agents/` / `.agent/` folders are included in the 🧩 Skills inventory. Antigravity sessions are picked up by the periodic refresh.
 
 ## Development
 
@@ -261,6 +269,7 @@ src/
   ingest/
     ingest.mjs         transcripts + memory files → brain.db
     copilot.mjs        GitHub Copilot sources: Copilot CLI events.jsonl, VS Code chatSessions (.json / .jsonl mutation log)
+    antigravity.mjs    Google Antigravity sources: App, IDE and CLI brain/<id>/.system_generated/logs/transcript.jsonl
     extensions.mjs     skills / agents / slash commands on disk
     skills.mjs         skill health + new-skill candidates (query/); draft-skill.mjs drafts a SKILL.md (ai/)
   query/

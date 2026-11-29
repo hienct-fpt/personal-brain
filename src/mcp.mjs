@@ -1,4 +1,4 @@
-// Read-only MCP server (stdio, JSON-RPC, zero deps): lets Claude Code look things up in brain.db.
+// Read-only MCP server (stdio, JSON-RPC, zero deps): lets Claude Code, Copilot and Antigravity look things up in brain.db.
 //   claude mcp add --scope user personal-brain -- node --no-warnings <install dir>/mcp.mjs
 // stdout is the protocol channel — log only to stderr.
 import { createInterface } from 'node:readline';
@@ -12,8 +12,8 @@ const cfg = loadConfig();
 const db = openDb();
 db.exec('BEGIN'); ensureSearchIndex(db); db.exec('COMMIT');
 const VERSION = (() => { try { return JSON.parse(readFileSync(join(HOME, 'version.json'), 'utf8')).version; } catch { return 'dev'; } })();
-// Project of the Claude Code session that launched us (default for brain_project).
-const HERE = projectOf(process.env.CLAUDE_PROJECT_DIR ?? process.cwd(), cfg);
+// Project of the agent session that launched us (default for brain_project).
+const HERE = projectOf(process.env.CLAUDE_PROJECT_DIR ?? process.env.WORKSPACE_FOLDER ?? process.cwd(), cfg);
 
 const clip = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n) + '…' : t; };
 const money = (x) => `$${(x ?? 0).toFixed(2)}`;
@@ -33,7 +33,7 @@ function parseDay(s, end = false) {
 const TOOLS = [
   {
     name: 'brain_search',
-    description: 'Tìm trong lịch sử làm việc với Claude Code của người dùng (tiêu đề session, prompt đã gõ, knowledge/memory, tóm tắt AI theo project, skill/agent/slash command đã cài). '
+    description: 'Tìm trong lịch sử làm việc với AI (Claude Code, GitHub Copilot, Antigravity) của người dùng (tiêu đề session, prompt đã gõ, knowledge/memory, tóm tắt AI theo project, skill/agent/slash command đã cài). '
       + 'Dùng khi người dùng hỏi "lần trước…", "tôi đã từng…", "đã quyết định gì về…", hoặc khi cần ngữ cảnh từ các session trước. '
       + 'Không phân biệt dấu tiếng Việt, khớp đầu từ, xếp theo độ liên quan (ưu tiên kết quả gần đây). '
       + 'Câu hỏi có mốc thời gian ("tuần trước", "tháng 10") thì đặt since/until hoặc days; nếu không đặt, mốc thời gian viết trong query '
@@ -77,7 +77,7 @@ const TOOLS = [
   },
   {
     name: 'brain_recent',
-    description: 'Các session Claude Code gần đây, nhóm theo ngày: "tuần này tôi làm gì", "hôm qua làm gì".',
+    description: 'Các session AI gần đây (Claude Code, Copilot, Antigravity), nhóm theo ngày: "tuần này tôi làm gì", "hôm qua làm gì".',
     inputSchema: { type: 'object', properties: {
       days: { type: 'integer', minimum: 1, maximum: 365, description: 'Số ngày gần nhất (mặc định 7)' },
       project: { type: 'string', description: 'Chỉ project này (tuỳ chọn)' },
@@ -185,8 +185,10 @@ function brainRecent({ days = 7, project } = {}) {
   return [...byDay].map(([d, ss]) => `## ${d}\n` + ss.map((s) => `- ${s.project} · ${clip(s.title, 100)} (${s.n_prompts} prompt, ${money(s.cost_usd)}${via(s)})`).join('\n')).join('\n\n');
 }
 
-// sessions from GitHub Copilot are tagged so the agent knows they did not happen in Claude Code
-function via(s) { return s.source === 'copilot-cli' ? ', Copilot CLI' : s.source === 'copilot-vscode' ? ', Copilot VS Code' : ''; }
+// Non-Claude sessions are tagged so the agent knows which tool they came from
+const VIA = { 'copilot-cli': ', Copilot CLI', 'copilot-vscode': ', Copilot VS Code',
+  antigravity: ', Antigravity', 'antigravity-ide': ', Antigravity IDE', 'antigravity-cli': ', Antigravity CLI' };
+function via(s) { return VIA[s.source] ?? ''; }
 
 const HANDLERS = { brain_search: brainSearch, brain_related: brainRelated, brain_project: brainProject, brain_recent: brainRecent, brain_profile: brainProfile };
 
@@ -196,7 +198,7 @@ function handle(msg) {
     protocolVersion: params?.protocolVersion ?? '2025-06-18',
     capabilities: { tools: {} },
     serverInfo: { name: 'personal-brain', version: VERSION },
-    instructions: 'Bộ nhớ cá nhân: lịch sử các session Claude Code trước đây của người dùng (prompt, knowledge, tóm tắt AI theo project). '
+    instructions: 'Bộ nhớ cá nhân: lịch sử các session trước đây của người dùng từ Claude Code, GitHub Copilot và Antigravity (prompt, knowledge, tóm tắt AI theo project). '
       + 'Tra ở đây khi người dùng nhắc tới việc đã làm trước đó hoặc khi cần ngữ cảnh/quyết định cũ của project; '
       + 'brain_profile cho sở thích/cách làm việc của người dùng (áp dụng mọi project). Chỉ đọc.',
   };

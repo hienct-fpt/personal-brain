@@ -248,6 +248,10 @@ ok('GET /api/skills', skApi.status === 200 && Array.isArray(skApi.body?.skills) 
   const rm = kit('remove', 'all');
   ok('brain kit remove giữ file đã sửa', rm.status === 0 && existsSync(join(dot, 'commands', 'recap.md')) && !existsSync(join(dot, 'agents', 'code-reviewer.md')));
   ok('brain kit tên lạ → exit 1', kit('add', 'khong-co').status === 1);
+  const agyAdd = kit('add', 'all', '--antigravity');
+  ok('brain kit --antigravity chỉ cài skill vào .agents/skills', agyAdd.status === 0
+    && existsSync(join(tmp, '.agents', 'skills', 'brain-recall', 'SKILL.md'))
+    && !existsSync(join(tmp, '.agents', 'agents')) && !existsSync(join(tmp, '.agents', 'commands')), agyAdd.stderr.trim());
   rmSync(tmp, { recursive: true, force: true });
 }
 
@@ -304,6 +308,72 @@ ok('GET /api/skills', skApi.status === 200 && Array.isArray(skApi.body?.skills) 
   const v = [...vs.msgs.values()][0];
   ok('Copilot VS Code: replay mutation log', vs.customTitle === 'Chào' && vs.prompts[0]?.text === 'xin chào' && vs.files.has('/x/b.ts')
     && !vs.tools.copilot_readFile && v?.input === 500 && Math.abs(v.cost - 0.03) < 1e-9 && vs.cwd === join(tmp, 'demo-vs'), JSON.stringify({ t: vs.tools, cwd: vs.cwd }));
+  rmSync(tmp, { recursive: true, force: true });
+}
+
+// Google Antigravity parser + extension scanner against synthetic fixtures (App + IDE transcripts & skills).
+{
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { listAntigravitySessions, parseAntigravity } = await import('../src/ingest/antigravity.mjs');
+  const { scanExtensions } = await import('../src/ingest/extensions.mjs');
+  const tmp = mkdtempSync(join(tmpdir(), 'pb-agy-'));
+  const gemini = join(tmp, 'gemini');
+  const wsRoot = join(tmp, 'ws');
+  const projDir = join(wsRoot, 'demo-app');
+  const t1Dir = join(gemini, 'antigravity', 'brain', 'conv1', '.system_generated', 'logs');
+  const t2Dir = join(gemini, 'antigravity-ide', 'brain', 'conv2', '.system_generated', 'logs');
+  mkdirSync(t1Dir, { recursive: true }); mkdirSync(t2Dir, { recursive: true });
+  const srcFile = join(projDir, 'src', 'app.js');
+  const internalFile = join(gemini, 'antigravity', 'brain', 'conv1', 'plan.md');
+  const skillFile = join(gemini, 'config', 'skills', 'agy-skill', 'SKILL.md');
+  const projSkillFile = join(projDir, '.agents', 'skills', 'proj-agy', 'SKILL.md');
+  mkdirSync(dirname(skillFile), { recursive: true }); mkdirSync(dirname(projSkillFile), { recursive: true });
+  writeFileSync(skillFile, '---\nname: agy-skill\ndescription: Use when testing Antigravity global skills.\n---\n# Body\n');
+  writeFileSync(projSkillFile, '---\nname: proj-agy\ndescription: Use when testing Antigravity project skills.\n---\n# Body\n');
+  writeFileSync(join(t1Dir, 'transcript.jsonl'), [
+    { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: '2026-11-29T07:00:00Z',
+      content: '<USER_REQUEST>\nsửa bug token=abcdef123456\n</USER_REQUEST>\n<ADDITIONAL_METADATA>x</ADDITIONAL_METADATA>' },
+    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-11-29T07:00:05Z',
+      model: 'gemini-4-neon-high', input_tokens: 1200, cache_read_tokens: 800, output_tokens: 150,
+      tool_calls: [
+        { name: 'read_file', args: { Path: JSON.stringify(skillFile) } },
+        { name: 'edit_file', args: { Path: JSON.stringify(srcFile), Target: JSON.stringify('old\n'), Replacement: JSON.stringify('new1\nnew2\n') } },
+        { name: 'write_file', args: { Path: JSON.stringify(internalFile), Content: JSON.stringify('# plan\n') } },
+        { name: 'invoke_subagent', args: { TypeName: JSON.stringify('research'), Role: JSON.stringify('Codebase Researcher') } },
+      ] },
+    { step_index: 2, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: '2026-11-29T07:00:10Z',
+      content: 'Command exited with code 1.\nboom' },
+    { step_index: 3, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: '2026-11-29T07:01:00Z',
+      content: '<USER_REQUEST>\n/recap\n</USER_REQUEST>' },
+  ].map((x) => JSON.stringify(x)).join('\n'));
+  writeFileSync(join(t2Dir, 'transcript.jsonl'), JSON.stringify({
+    step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: '2026-11-29T08:00:00Z',
+    content: '<USER_REQUEST>\nhello ide\n</USER_REQUEST>',
+  }) + '\n');
+  const cfg = { antigravityDir: gemini, workspaceRoot: wsRoot, projectDepth: { '*': 1 }, claudeProjectsDir: join(tmp, 'claude', 'projects'),
+    exclude: [], costUnits: { input: 1, output: 5, cacheRead: 0.1, cacheWrite5m: 1.25, cacheWrite1h: 2 },
+    modelPrices: { 'gemini-4': { input: 2.0, output: 12.0, cacheRead: 0.2, cacheWrite: 0 } } };
+  const list = listAntigravitySessions(cfg);
+  ok('Antigravity: liệt kê App + IDE', list.length === 2 && list.some((x) => x.id === 'antigravity:conv1') && list.some((x) => x.id === 'antigravity-ide:conv2'), list.map((x) => x.id).join(','));
+  const agy = await parseAntigravity(list.find((x) => x.id === 'antigravity:conv1'), cfg);
+  const m = [...agy.msgs.values()][0];
+  const expectedCost = (1200 * 2.0 + 150 * 12.0 + 800 * 0.2) / 1e6;
+  ok('Antigravity: prompt đã redact, model/token/cost ước tính, cwd, file, dòng code, skill/agent/command, lỗi',
+    agy.prompts[0]?.text === 'sửa bug token=***' && agy.costSource === 'estimated' && m?.model === 'gemini-4-neon'
+    && m.input === 1200 && m.cache_read === 800 && m.output === 150 && Math.abs(m.cost - expectedCost) < 1e-9
+    && agy.cwd?.toLowerCase() === projDir.replace(/\\/g, '/').toLowerCase()
+    && agy.files.has(srcFile.replace(/\\/g, '/')) && !agy.files.has(internalFile.replace(/\\/g, '/'))
+    && agy.loc?.code === 2 && agy.lines?.added === 2 && agy.lines?.removed === 1
+    && agy.subagents === 1 && agy.toolErrors === 1
+    && agy.ext.some((x) => x.kind === 'skill' && x.name === 'agy-skill')
+    && agy.ext.some((x) => x.kind === 'agent' && x.name === 'research')
+    && agy.ext.some((x) => x.kind === 'command' && x.name === 'recap'), JSON.stringify({ cwd: agy.cwd, loc: agy.loc, ext: agy.ext }));
+  const exts = scanExtensions(cfg, [projDir]);
+  ok('Antigravity: quét skill global + project (.agents/skills)',
+    exts.some((e) => e.name === 'agy-skill' && e.scope === 'user')
+    && exts.some((e) => e.name === 'proj-agy' && e.scope === 'project' && e.project === 'demo-app'),
+    exts.map((e) => `${e.name}:${e.scope}`).join(','));
   rmSync(tmp, { recursive: true, force: true });
 }
 

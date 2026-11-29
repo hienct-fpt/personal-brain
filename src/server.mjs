@@ -34,8 +34,11 @@ async function runIngest() {
 const all = (sql, ...a) => db.prepare(sql).all(...a);
 const get = (sql, ...a) => db.prepare(sql).get(...a);
 const sinceMs = (days) => (days > 0 ? Date.now() - days * 86400e3 : 0);
-// One name per model across sources: "copilot/claude-opus-5.5", "claude-opus-5-5" → "opus-5-5"
-const MODEL = "REPLACE(REPLACE(REPLACE(model, 'copilot/', ''), 'claude-', ''), '.', '-')";
+// One name per model across sources: "copilot/claude-opus-5.5", "antigravity/gemini-4-neon-high", "claude-opus-5-5" → merged
+const BASE_MODEL = "REPLACE(REPLACE(REPLACE(REPLACE(model, 'copilot/', ''), 'antigravity/', ''), 'claude-', ''), '.', '-')";
+const MODEL = `(CASE WHEN ${BASE_MODEL} LIKE '%-high' THEN SUBSTR(${BASE_MODEL}, 1, LENGTH(${BASE_MODEL}) - 5) `
+  + `WHEN ${BASE_MODEL} LIKE '%-medium' THEN SUBSTR(${BASE_MODEL}, 1, LENGTH(${BASE_MODEL}) - 7) `
+  + `WHEN ${BASE_MODEL} LIKE '%-low' THEN SUBSTR(${BASE_MODEL}, 1, LENGTH(${BASE_MODEL}) - 4) ELSE ${BASE_MODEL} END)`;
 const ACTIVE_GAP_MS = 30 * 60000;
 const sinceDay = (days) => (days > 0 ? localDay(sinceMs(days)) : '0000');
 
@@ -53,10 +56,9 @@ function usage(days) {
     daily: all(`SELECT day, ${MODEL} model, SUM(cost_usd) cost, SUM(input+output+cache_read+cache_write) tokens, SUM(output) output
       FROM usage WHERE day >= ? GROUP BY day, 2 ORDER BY day`, d),
     byModel: all(`SELECT ${MODEL} model, SUM(cost_usd) cost, SUM(input) input, SUM(output) output, SUM(cache_read) cache_read,
-      SUM(cache_write) cache_write, COUNT(*) calls, COUNT(DISTINCT session_id) sessions,
-      COALESCE(SUM(CASE WHEN model LIKE 'copilot/%' THEN cost_usd END), 0) copilot_cost,
-      SUM(model LIKE 'copilot/%') copilot_calls FROM usage WHERE day >= ?
-      GROUP BY 1 ORDER BY cost DESC`, d),
+      SUM(cache_write) cache_write, COUNT(*) calls, COUNT(DISTINCT session_id) sessions
+      FROM usage WHERE day >= ?
+      GROUP BY 1 ORDER BY cost DESC, calls DESC`, d),
     // all-time order → the color of a model never changes with the time filter
     modelOrder: all(`SELECT ${MODEL} model FROM usage GROUP BY 1 ORDER BY SUM(cost_usd) DESC, COUNT(*) DESC`).map((r) => r.model),
     byProject: all(`SELECT project, SUM(cost_usd) cost, SUM(input+output+cache_read+cache_write) tokens,
@@ -196,11 +198,12 @@ function project(name) {
   };
 }
 
-// Starter kit (src/kit) + where each item is already installed (same kind + name in a user/project .claude/).
+// Starter kit (src/kit) + where each item is already installed (same kind + name in a user/project .claude/ or .agents/).
 function kit() {
-  const where = all("SELECT kind, name, scope, project FROM extensions WHERE scope IN ('user', 'project')");
+  const where = all("SELECT kind, name, scope, project, path FROM extensions WHERE scope IN ('user', 'project')");
+  const userTag = (p) => { const s = String(p ?? '').replace(/\\/g, '/'); return s.includes('/.gemini/') ? '~/.gemini' : s.includes('/.agents/') ? '~/.agents' : '~/.claude'; };
   return listKit().map(({ src, ...x }) => ({ ...x,
-    installed: [...new Set(where.filter((w) => w.kind === x.kind && w.name === x.name).map((w) => w.project ?? '~/.claude'))] }));
+    installed: [...new Set(where.filter((w) => w.kind === x.kind && w.name === x.name).map((w) => w.project ?? userTag(w.path)))] }));
 }
 
 // FTS5 ranked search (accent-insensitive, prefix match) grouped for the search view.

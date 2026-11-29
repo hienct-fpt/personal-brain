@@ -198,9 +198,9 @@ const day = (ms) => ms ? new Date(ms).toLocaleDateString('sv-SE') : '—';
 const dt = (ms) => ms ? new Date(ms).toLocaleString('sv-SE').slice(0, 16) : '—';
 const ago = (ms) => { if (!ms) return '—'; const d = (Date.now() - ms) / 864e5; return d < 1 ? t('hôm nay') : d < 2 ? t('hôm qua') : `${Math.floor(d)} ${t('ngày trước')}`; };
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-const shortModel = (m) => m.replace(/^claude-/, '').replace(/^copilot\/(claude-)?/, 'copilot · ');
+const shortModel = (m) => m.replace(/^claude-/, '').replace(/^copilot\/(claude-)?/, 'copilot · ').replace(/^antigravity\//, '').replace(/-(?:low|medium|high)$/i, '');
 // Session source (NULL = Claude Code) → small badge
-const SOURCES = { claude: 'Claude Code', 'copilot-cli': 'Copilot CLI', 'copilot-vscode': 'Copilot VS Code' };
+const SOURCES = { claude: 'Claude Code', 'copilot-cli': 'Copilot CLI', 'copilot-vscode': 'Copilot VS Code', antigravity: 'Antigravity', 'antigravity-ide': 'Antigravity IDE', 'antigravity-cli': 'Antigravity CLI' };
 const srcBadge = (s) => (s.source ? ` <span class="badge" title="${t('Nguồn:')} ${SOURCES[s.source] ?? esc(s.source)}">${SOURCES[s.source] ?? esc(s.source)}</span>` : '');
 
 // Model → color slot by the server's all-time order (/api/usage modelOrder), so a model keeps its color whatever the
@@ -345,11 +345,10 @@ async function renderUsage() {
   </div>
   <div class="row">
     <div class="card"><h2>${t('Theo model')}</h2><table>
-      <tr><th>Model</th><th class="n">${t('Chi phí')}</th><th class="n">%</th><th class="n">Input</th><th class="n">Output</th><th class="n">${t('Cache đọc')}</th><th class="n">${t('Cache ghi')}</th><th class="n">Session</th><th class="n" title="${t('Phần chi phí / lượt gọi đến từ GitHub Copilot')}">${t('Qua Copilot')}</th></tr>
+      <tr><th>Model</th><th class="n">${t('Chi phí')}</th><th class="n">%</th><th class="n">Input</th><th class="n">Output</th><th class="n">${t('Cache đọc')}</th><th class="n">${t('Cache ghi')}</th><th class="n">Session</th></tr>
       ${u.byModel.map((m) => `<tr><td><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${modelColor(m.model)};margin-right:6px"></i>${esc(shortModel(m.model))}</td>
         <td class="n">${usd(m.cost)}</td><td class="n">${T.cost ? ((m.cost / T.cost) * 100).toFixed(1) : 0}%</td><td class="n">${num(m.input)}</td><td class="n">${num(m.output)}</td>
-        <td class="n">${num(m.cache_read)}</td><td class="n">${num(m.cache_write)}</td><td class="n">${m.sessions}</td>
-        <td class="n">${m.copilot_calls ? `${usd(m.copilot_cost)} <span class="muted">· ${num(m.copilot_calls)} ${t('lượt')}</span>` : '<span class="muted">—</span>'}</td></tr>`).join('')}
+        <td class="n">${num(m.cache_read)}</td><td class="n">${num(m.cache_write)}</td><td class="n">${m.sessions}</td></tr>`).join('')}
     </table></div>
     <div class="card"><h2>${t('Session tốn nhiều nhất')}</h2><table>
       <tr><th>Session</th><th>${t('Ngày')}</th><th class="n">Prompt</th><th class="n">${t('Chi phí')}</th></tr>
@@ -358,7 +357,7 @@ async function renderUsage() {
     </table></div>
   </div>
   <div class="note">${t('Nguồn: transcript Claude Code (')}<code>~/.claude/projects</code>${t(') — chi phí lấy từ')} <code>cost-state</code> ${t('do Claude Code tự tính theo giá API list (không phải hoá đơn thực nếu dùng gói subscription).')}
-  ${u.bySource.some((x) => x.source !== 'claude') ? `${t('GitHub Copilot (CLI + VS Code Chat): chi phí = AI credits × $0.01; chat VS Code cũ không ghi credits nên tính $0. Theo nguồn:')} ${u.bySource.map((x) => `${SOURCES[x.source] ?? esc(x.source)} ${x.sessions} ${t('session ·')} ${usd(x.cost)}`).join(' · ')}.` : ''} ${S.est ? `${S.est} ${t('session thiếu cost-state được ước tính từ token.')}` : ''}
+  ${u.bySource.some((x) => x.source !== 'claude') ? `${t('GitHub Copilot (CLI + VS Code Chat): chi phí = AI credits × $0.01 (chat VS Code cũ không ghi credits nên tính $0). Antigravity: ước tính từ token theo bảng giá API (modelPrices), transcript không ghi cache write. Theo nguồn:')} ${u.bySource.map((x) => `${SOURCES[x.source] ?? esc(x.source)} ${x.sessions} ${t('session ·')} ${usd(x.cost)}`).join(' · ')}.` : ''} ${S.est ? `${S.est} ${t('session thiếu cost-state được ước tính từ token.')}` : ''}
   ${t('Chi phí theo ngày = chi phí session chia theo token của từng lượt gọi.')}</div>`;
 
   app.querySelectorAll('[data-days]').forEach((b) => b.onclick = () => { usageDays = Number(b.dataset.days); renderUsage(); });
@@ -539,10 +538,11 @@ async function renderProjectDetail(name) {
   const cost = d.sessions.reduce((a, s) => a + (s.cost_usd || 0), 0);
   const prompts = d.sessions.reduce((a, s) => a + (s.n_prompts || 0), 0);
   const added = d.sessions.reduce((a, s) => a + (s.lines_added || 0), 0), removed = d.sessions.reduce((a, s) => a + (s.lines_removed || 0), 0);
-  // $ per 1,000 lines of code: only sessions whose lines were measured (Claude Code); doc/other lines are excluded
+  // $ per 1,000 lines of code: paid sessions with measured lines; hours/KLOC uses all measured sessions (doc/other excluded)
   const measured = d.sessions.filter((s) => s.lines_code != null);
   const codeLines = measured.reduce((a, s) => a + s.lines_code, 0), docLines = measured.reduce((a, s) => a + (s.lines_doc || 0), 0);
-  const perK = codeLines >= 100 ? measured.reduce((a, s) => a + (s.cost_usd || 0), 0) * 1000 / codeLines : null;
+  const paid = measured.filter((s) => (s.cost_usd || 0) > 0), paidCode = paid.reduce((a, s) => a + s.lines_code, 0);
+  const perK = paidCode >= 100 ? paid.reduce((a, s) => a + (s.cost_usd || 0), 0) * 1000 / paidCode : null;
   const reworkPct = added ? removed / added : null; // lines removed / added (cost-state)
   const turns = d.sessions.reduce((a, x) => a + (x.n_turns || 0), 0), errs = d.sessions.reduce((a, x) => a + (x.tool_errors || 0), 0);
   const hPerK = codeLines >= 100 ? measured.reduce((a, s) => a + (s.active_ms || 0), 0) / 36e5 * 1000 / codeLines : null;
@@ -550,11 +550,12 @@ async function renderProjectDetail(name) {
   const canSummarize = d.sessions.length || d.knowledge.length;
   const st = d.status ?? 'archived';
 
-  // timeline: sessions + AI "done" items, grouped by week. Tiny sessions (≤1 prompt, e.g. scripted eval runs) fold into one row per day.
+  // timeline: sessions + AI "done" items, grouped by week. Tiny sessions (≤1 prompt, ≤3 turns, e.g. scripted eval runs) fold into one row per day.
+  const isTiny = (s) => s.n_prompts <= 1 && (s.cost_usd ?? 0) < 0.5 && (s.n_turns ?? 0) <= 3;
   const tiny = new Map();
-  for (const s of d.sessions) if (s.n_prompts <= 1 && (s.cost_usd ?? 0) < 0.5) { const k = day(s.started_at); const t = tiny.get(k) ?? { ts: s.started_at, n: 0, cost: 0 }; t.n++; t.cost += s.cost_usd ?? 0; t.ts = Math.max(t.ts, s.started_at); tiny.set(k, t); }
+  for (const s of d.sessions) if (isTiny(s)) { const k = day(s.started_at); const t = tiny.get(k) ?? { ts: s.started_at, n: 0, cost: 0 }; t.n++; t.cost += s.cost_usd ?? 0; t.ts = Math.max(t.ts, s.started_at); tiny.set(k, t); }
   const evs = [
-    ...d.sessions.filter((s) => !(s.n_prompts <= 1 && (s.cost_usd ?? 0) < 0.5)).map((s) => ({ ts: s.started_at, kind: 'session', s })),
+    ...d.sessions.filter((s) => !isTiny(s)).map((s) => ({ ts: s.started_at, kind: 'session', s })),
     ...[...tiny.values()].map((t) => ({ ts: t.ts, kind: 'tiny', t })),
     ...(S.done ?? []).filter((x) => x.when).map((x) => ({ ts: Date.parse(x.when) + 12 * 36e5, kind: 'done', text: x.text })),
   ].sort((a, b) => b.ts - a.ts);
@@ -648,7 +649,8 @@ const SCOPE = { user: 'user (~/.claude)', synced: 'synced (claude.ai)', plugin: 
 const extState = { days: 0, kind: '', used: true, q: '' };
 function whereOf(x) {
   const g = new Map();
-  for (const c of x.copies) { const k = c.scope === 'project' ? c.project : SCOPE[c.scope] + (c.scope === 'plugin' && x.meta?.plugin ? ` ${x.meta.plugin}` : ''); g.set(k, (g.get(k) ?? 0) + 1); }
+  const userLabel = (p) => { const s = String(p ?? '').replace(/\\/g, '/'); return s.includes('/.gemini/') ? 'user (Antigravity)' : s.includes('/.agents/') ? 'user (~/.agents)' : SCOPE.user; };
+  for (const c of x.copies) { const k = c.scope === 'project' ? c.project : c.scope === 'user' ? userLabel(c.path) : SCOPE[c.scope] + (c.scope === 'plugin' && x.meta?.plugin ? ` ${x.meta.plugin}` : ''); g.set(k, (g.get(k) ?? 0) + 1); }
   return [...g].map(([k, n]) => `<span class="badge" title="${n} ${t('bản')}">${esc(k)}${n > 1 ? ` ×${n}` : ''}</span>`).join(' ');
 }
 async function showExtension(path) {
@@ -862,6 +864,7 @@ async function renderSettings() {
   <div class="card">
     <h2>${t('🗂 Nguồn dữ liệu')}</h2>
     <div>${t('Nguồn chính: transcript Claude Code (')}<code>~/.claude/projects</code>${t(') — prompt, file sửa, token/model, chi phí, tool lỗi, subagent.')}</div>
+    <div class="note" style="margin-top:6px">${t('Nguồn khác (tự nhận nếu có): GitHub Copilot (')}<code>~/.copilot/session-state</code>, VS Code <code>chatSessions</code>${t(') và Google Antigravity (')}<code>~/.gemini/antigravity*/brain</code>${t(').')}</div>
   </div>
   </div>`;
 

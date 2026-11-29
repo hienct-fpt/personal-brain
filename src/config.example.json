@@ -26,5 +26,11 @@
   "copilotDir": "~/.copilot",
   "vscodeUserDirs": null,
 
+  "_antigravity": "Google Antigravity: thư mục gốc ~/.gemini (đọc antigravity, antigravity-ide, antigravity-cli và skill). Đặt null để tắt.",
+  "antigravityDir": "~/.gemini",
+
+  "_modelPrices": "Bảng giá API (USD / 1M token) để ước tính chi phí cho nguồn không ghi USD như Antigravity. Ghi đè hoặc thêm model tuỳ chọn.",
+  "modelPrices": {},
+
   "refreshMinutes": 10
 }
