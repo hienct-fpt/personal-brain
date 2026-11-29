@@ -1,6 +1,6 @@
 # Personal Brain — implementation plan (self-built version)
 
-> Created: 2026-11-09 · Status: **v0.9.2 — v1 working + 🧰 starter kit with verification skills (risk-tiered verify-before-done, create-verification, codify-correction, prune-instructions, evidence-packet) + 📏 AI usage effectiveness (code lines per session, $ and hours per 1,000 code lines, rework, norm coloring) + 🌐 UI languages vi/en/ja + 🩺 skill health (dead skills, context cost, lint, new-skill candidates, AI-drafted skills, restorable removal) + 💡 optimization tips + background mode (`brain start`) + MCP server for Claude Code + FTS5 search + GitHub Copilot (CLI + VS Code Chat)** (local dashboard reading Claude Code and Copilot history)
+> Created: 2026-11-09 · Status: **v0.10.0 — v1 working + 🧰 starter kit with verification skills (risk-tiered verify-before-done, create-verification, codify-correction, prune-instructions, evidence-packet) + 📏 AI usage effectiveness (code lines per session, $ and hours per 1,000 code lines, rework, norm coloring) + 🌐 UI languages vi/en/ja + 🩺 skill health (dead skills, context cost, lint, new-skill candidates, AI-drafted skills, restorable removal) + 💡 optimization tips + background mode (`brain start`) + MCP server for Claude Code + FTS5 search + GitHub Copilot (CLI + VS Code Chat) + Google Antigravity** (local dashboard reading Claude Code, Copilot and Antigravity history)
 
 ## 1. Goals
 
