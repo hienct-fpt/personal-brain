@@ -20,6 +20,7 @@ Skip it for trivial one-off questions.
 1. `brain_project` (empty `name` = current project) → read the AI summary (current work, decisions, open items), knowledge and most-edited files.
 2. If the task names a specific topic, `brain_search` with 2–4 keywords (Vietnamese or English, accents optional), optionally `project` and `kinds`.
 3. For "what did I do this week / yesterday", use `brain_recent(days)`.
+4. Results are brief, with ids (`s:…`, `p:…`, `k:…`). Expand only the 1–2 hits that matter with `brain_get(id)`; use `detail: "full"` only when the brief form is not enough.
 4. Summarize what is relevant in **at most 5 bullets** (decision / constraint / open issue / file), with dates. Say explicitly when nothing relevant was found.
 
 ## Rules

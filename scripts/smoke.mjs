@@ -406,19 +406,32 @@ ok('GET /api/profile chỉ user/feedback, không lộ path', prof.status === 200
     { id: 12, method: 'tools/call', params: { name: 'brain_search', arguments: { query: 'a tháng 1/2999' } } },
     { id: 13, method: 'tools/call', params: { name: 'brain_related', arguments: { entity: 'README.md' } } },
     { id: 14, method: 'tools/call', params: { name: 'brain_related', arguments: { entity: 'zzz-khong-co.xyz' } } },
+    // token budget: brief ids → brain_get expands them; max_chars caps the result; unknown id is not an error
+    { id: 15, method: 'tools/call', params: { name: 'brain_recent', arguments: { days: 3650 } } },
+    { id: 16, method: 'tools/call', params: { name: 'brain_get', arguments: { id: 's:00000000' } } },
+    { id: 17, method: 'tools/call', params: { name: 'brain_project', arguments: { name: name ?? 'x', detail: 'full', max_chars: 500 } } },
+    { id: 18, method: 'tools/call', params: { name: 'brain_search', arguments: { query: 'a', limit: 3, detail: 'full' } } },
   ].map((m) => JSON.stringify({ jsonrpc: '2.0', ...m })).join('\n') + '\n';
   const r = spawnSync(process.execPath, ['--no-warnings', join(root, 'src', 'mcp.mjs')], { input: reqs, encoding: 'utf8', timeout: 20000 });
   const res = new Map(r.stdout.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)).map((o) => [o.id, o]));
   const text = (i) => res.get(i)?.result?.content?.[0]?.text ?? '';
   ok('MCP initialize', res.get(1)?.result?.serverInfo?.name === 'personal-brain', r.stderr.trim().slice(0, 200));
-  ok('MCP tools/list = 5 tool chỉ đọc', res.get(2)?.result?.tools?.length === 5 && res.get(2).result.tools.every((t) => t.annotations?.readOnlyHint));
-  ok('MCP gọi đủ 5 tool', [3, 4, 5, 7, 11, 13, 14].every((i) => typeof res.get(i)?.result?.content?.[0]?.text === 'string' && !res.get(i).result.isError));
+  ok('MCP tools/list = 6 tool chỉ đọc', res.get(2)?.result?.tools?.length === 6 && res.get(2).result.tools.every((t) => t.annotations?.readOnlyHint));
+  ok('MCP gọi đủ 6 tool', [3, 4, 5, 7, 11, 13, 14, 15, 16, 17, 18].every((i) => typeof res.get(i)?.result?.content?.[0]?.text === 'string' && !res.get(i).result.isError));
   ok('MCP brain_search since tương lai → không có kết quả', text(8).startsWith('Không tìm thấy') && text(8).includes('2999-01-01'), text(8).slice(0, 120));
   ok('MCP brain_search ngày sai / since > until → isError', res.get(9)?.result?.isError && res.get(10)?.result?.isError, `${text(9)} | ${text(10)}`);
   ok('MCP brain_search tự hiểu "tháng 1/2999"', text(12).includes('2999-01-01 → 2999-01-31') && text(12).includes('Không tìm thấy gì cho "a"'), text(12).slice(0, 160));
   ok('MCP brain_related trả kết quả / báo không thấy', text(13).length > 0 && text(14).startsWith('Không thấy'), `${text(13).slice(0, 80)} | ${text(14).slice(0, 80)}`);
   ok('MCP method lạ → -32601', res.get(6)?.error?.code === -32601);
-  ok('MCP stdout chỉ có JSON-RPC', res.size === 14);
+  ok('MCP stdout chỉ có JSON-RPC', res.size === 18);
+  ok('MCP mô tả tool ngắn (< 3500 ký tự tổng)', JSON.stringify(res.get(2)?.result?.tools ?? []).length < 6000
+    && (res.get(2)?.result?.tools ?? []).reduce((a, t) => a + t.description.length, 0) < 3500);
+  ok('MCP max_chars cắt kết quả', text(17).length <= 700 && (text(17).length < 500 || text(17).includes('cắt bớt')), text(17).length);
+  ok('MCP brain_get id lạ → báo không có', text(16).startsWith('Không có mục'), text(16).slice(0, 80));
+  const sid = /\b(s:[0-9a-f]{8})\b/.exec(text(15))?.[1];
+  const got = sid ? spawnSync(process.execPath, ['--no-warnings', join(root, 'src', 'mcp.mjs')], { encoding: 'utf8', timeout: 20000,
+    input: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'brain_get', arguments: { id: sid } } }) + '\n' }).stdout : '';
+  ok('MCP brain_recent có id → brain_get mở được session', !sid || /^# /.test(JSON.parse(got || '{}').result?.content?.[0]?.text ?? ''), sid ?? '(không có session)');
 }
 
 const settings = await getJson('/api/settings');

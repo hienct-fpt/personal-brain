@@ -157,11 +157,12 @@ The installer registers the MCP server `personal-brain` (user scope, read-only),
 
 | Tool | For questions like | Returns |
 | --- | --- | --- |
-| `brain_search(query, project?, kinds?, since?, until?, days?, limit?, context?)` | "how did I fix the CSRF bug last time?", "what did I decide about X in October?" | best-matching prompts / sessions / knowledge / AI summaries / installed skills·agents·commands, with excerpt and date. Ranked by relevance with a boost for recent items; `since`/`until` (`YYYY-MM-DD`) or `days` limit the time window. Without them, a time cue written in the query ("tuần trước", "tháng 9", "3 ngày qua", "last month", "2026-10"…) is detected and applied. The first 5 prompt hits come with the prompt just before/after in the same session |
+| `brain_search(query, project?, kinds?, since?, until?, days?, limit?, detail?)` | "how did I fix the CSRF bug last time?", "what did I decide about X in October?" | best-matching prompts / sessions / knowledge / AI summaries / installed skills·agents·commands, with excerpt and date. Ranked by relevance with a boost for recent items; `since`/`until` (`YYYY-MM-DD`) or `days` limit the time window. Without them, a time cue written in the query ("tuần trước", "tháng 9", "3 ngày qua", "last month", "2026-10"…) is detected and applied. `detail: brief` (default) = one line per hit with a short id; `full` = longer excerpts, and the first 5 prompt hits come with the prompt just before/after in the same session |
+| `brain_get(id)` | expand one hit | full content behind an id from the other tools: `s:…` session with all its prompts, `p:…` prompt with 2 neighbours each side, `k:…` memory file, `m:…` AI summary, `x:…` skill/agent/command |
 | `brain_related(entity, project?, limit?)` | "what usually changes together with `query.mjs`?", "where did I work on ticket ABC-123?" | files, tickets, skills/agents/commands and `identifiers` that co-occur with the entity in the same sessions/memories (weighted, common ones damped), plus the sessions that mention it |
-| `brain_project(name?)` | "where is project X at, what did we decide?" | AI summary, knowledge (tagged with its memory type), recent sessions, most-edited files, latest prompts. Empty `name` = current project |
+| `brain_project(name?, detail?)` | "where is project X at, what did we decide?" | brief (default): headline, current work, open items, latest decisions, memory names, 5 recent sessions and hot files, with ids. `full`: plus the done list, memory contents and latest prompts. Empty `name` = current project |
 | `brain_recent(days?, project?)` | "what did I work on this week?" | sessions grouped by day, with prompt count and cost |
-| `brain_profile(type?)` | "how does this user like to work?" | memories of type `user` (who you are) and `feedback` (how you want Claude to work), gathered from every project |
+| `brain_profile(type?, detail?)` | "how does this user like to work?" | memories of type `user` (who you are) and `feedback` (how you want Claude to work), gathered from every project. brief = name + description with ids, `full` = with content |
 
 Just ask normally in Claude Code; Claude calls the tools when needed. Check with `claude mcp get personal-brain` or `/mcp` inside Claude Code.
 Register manually (if you installed with `--no-mcp`, or `claude` was not available at install time):
@@ -182,6 +183,8 @@ claude mcp add --scope user personal-brain -- node --no-warnings "<install dir>/
 ```
 
 `brain_project` gives the richest answer once the project has an AI summary (`brain summarize "<project>"`).
+
+**Token budget.** Tool descriptions are short English (they sit in every agent context). Results default to a brief form with short ids — the agent expands only what it needs with `brain_get` — and every result is capped by `max_chars` (default 6,000 characters, any tool). When the client is Claude Code, `brain_profile` / `brain_project` leave out the current project's memories, since Claude Code already loads that project's `MEMORY.md`; Copilot and Antigravity still get them.
 Note: tool results go into Claude's context, i.e. through the Claude API like everything else in the session.
 
 Data flow:
@@ -196,10 +199,10 @@ flowchart LR
   DB --> S["server.mjs<br/>127.0.0.1:4377"] --> UI["Dashboard"]
   S -->|"on start + periodically + ↻ button"| I
   S -->|"optional"| AI["AI summary<br/>(selected provider)"]
-  DB --> M["mcp.mjs (stdio, read-only)"] --> CC["Claude Code · Copilot · Antigravity<br/>brain_search / brain_related / brain_project<br/>brain_recent / brain_profile"]
+  DB --> M["mcp.mjs (stdio, read-only)"] --> CC["Claude Code · Copilot · Antigravity<br/>brain_search / brain_get / brain_related<br/>brain_project / brain_recent / brain_profile"]
 ```
 
-**Language:** the dashboard speaks Vietnamese, English and Japanese — pick it in the box at the top right (stored as `uiLang` in `config.json`). The AI summary and drafted-skill language follows it. Dashboard text, optimization tips and API error messages are translated; the `brain` CLI output and MCP tool descriptions stay Vietnamese.
+**Language:** the dashboard speaks Vietnamese, English and Japanese — pick it in the box at the top right (stored as `uiLang` in `config.json`). The AI summary and drafted-skill language follows it. Dashboard text, optimization tips and API error messages are translated; the `brain` CLI output and MCP results stay Vietnamese; MCP tool descriptions are English (fewer tokens).
 
 To use AI summaries (in the dashboard's **⚙ Cài đặt** / Settings tab):
 

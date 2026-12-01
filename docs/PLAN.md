@@ -47,7 +47,7 @@ flowchart LR
   S -->|"only with an API key"| SM["ai/summarize.mjs"]
   SM --> P["providers.mjs<br/>Claude / OpenAI / Gemini / Azure / OpenAI-compatible"]
   SM -->|"store result"| DB
-  DB -->|"read-only"| M["mcp.mjs (stdio)<br/>brain_search / brain_related / brain_project<br/>brain_recent / brain_profile"]
+  DB -->|"read-only"| M["mcp.mjs (stdio)<br/>brain_search / brain_get / brain_related<br/>brain_project / brain_recent / brain_profile"]
   M --> CC["Claude Code (any project)<br/>Copilot · Antigravity"]
 ```
 

@@ -1,4 +1,5 @@
 // Read-side queries shared by the dashboard server and the MCP server: full-text search (FTS5), project brief, recent work.
+import { createHash } from 'node:crypto';
 import { localDay, PROFILE_TYPES } from '../core/lib.mjs';
 import { rebuildEntities } from './entities.mjs';
 
@@ -177,10 +178,51 @@ export function projectBrief(db, name) {
   };
 }
 
+// Short, stable handles for search hits so an agent can expand one later (brain_get) without carrying long
+// session ids / file paths in its context. Hash of the natural key → survives index rebuilds.
+// s:<h> session · p:<h>.<ts36> prompt · k:<h> knowledge · m:<h> AI summary · x:<h> skill/agent/command
+const h8 = (s) => createHash('sha1').update(String(s)).digest('hex').slice(0, 8);
+const LETTER = { session: 's', prompt: 'p', knowledge: 'k', summary: 'm', extension: 'x' };
+export function shortId(kind, ref, ts) {
+  const l = LETTER[kind];
+  return l ? `${l}:${h8(ref)}${kind === 'prompt' ? `.${Number(ts).toString(36)}` : ''}` : null;
+}
+
+// Full record behind a shortId (or a raw session id). null = unknown / gone since.
+export function getItem(db, id) {
+  const m = /^([spkmx]):([0-9a-f]{8})(?:\.([0-9a-z]+))?$/.exec(String(id ?? '').trim());
+  const find = (sql, key) => db.prepare(sql).all().find((r) => h8(r[key]) === m[2]);
+  if (!m) {
+    const s = db.prepare('SELECT * FROM sessions WHERE id = ?').get(String(id ?? '').trim());
+    return s ? sessionItem(db, s) : null;
+  }
+  switch (m[1]) {
+    case 's': { const s = find('SELECT * FROM sessions', 'id'); return s ? sessionItem(db, s) : null; }
+    case 'p': {
+      const s = find('SELECT * FROM sessions', 'id');
+      const ts = m[3] ? parseInt(m[3], 36) : NaN;
+      const p = s && db.prepare('SELECT ts, text FROM prompts WHERE session_id = ? AND ts = ?').get(s.id, ts);
+      return p ? { kind: 'prompt', session: sessionItem(db, s, false), ...p, ...promptNeighbors(db, s.id, ts, 2) } : null;
+    }
+    case 'k': { const k = find('SELECT path, project, type, name, description, content, mtime FROM knowledge', 'path');
+      return k ? { kind: 'knowledge', ...k, path: undefined } : null; }
+    case 'm': { const r = find('SELECT project, generated_at, content FROM summaries', 'project');
+      return r ? { kind: 'summary', project: r.project, generated_at: r.generated_at, ...JSON.parse(r.content) } : null; }
+    case 'x': { const e = find('SELECT path, kind, name, scope, project, description, outline, mtime FROM extensions', 'path');
+      return e ? { ...e, ext: e.kind, kind: 'extension', path: undefined } : null; }
+  }
+  return null;
+}
+function sessionItem(db, s, withPrompts = true) {
+  return { kind: 'session', id: s.id, project: s.project, title: s.title, source: s.source, started_at: s.started_at,
+    ended_at: s.ended_at, n_prompts: s.n_prompts, cost_usd: s.cost_usd, files: JSON.parse(s.files_edited ?? '[]'),
+    prompts: withPrompts ? db.prepare('SELECT ts, text FROM prompts WHERE session_id = ? ORDER BY ts').all(s.id) : undefined };
+}
+
 // Sessions that ended in the last `days` days, newest first, with their local day.
 export function recent(db, days = 7, project = null) {
   const since = Date.now() - days * 864e5;
-  return db.prepare(`SELECT project, title, started_at, ended_at, n_prompts, cost_usd, source FROM sessions
+  return db.prepare(`SELECT id, project, title, started_at, ended_at, n_prompts, cost_usd, source FROM sessions
     WHERE ended_at >= ? ${project ? 'AND project = ?' : ''} ORDER BY ended_at DESC LIMIT 200`)
     .all(...(project ? [since, project] : [since])).map((s) => ({ ...s, day: localDay(s.ended_at) }));
 }
