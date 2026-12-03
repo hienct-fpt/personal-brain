@@ -377,6 +377,33 @@ ok('GET /api/skills', skApi.status === 200 && Array.isArray(skApi.body?.skills) 
   rmSync(tmp, { recursive: true, force: true });
 }
 
+// Claude Desktop Cowork: session listing + metadata (title, picked folder) against a synthetic local-agent-mode-sessions tree.
+{
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { listCoworkSessions, asCowork, coworkRoots } = await import('../src/ingest/cowork.mjs');
+  const tmp = mkdtempSync(join(tmpdir(), 'pb-cowork-'));
+  const org = join(tmp, 'acct', 'org');
+  const mk = (id, meta) => {
+    const p = join(org, id, '.claude', 'projects', 'C--x-outputs');
+    mkdirSync(p, { recursive: true });
+    writeFileSync(join(p, 'cli-1.jsonl'), '{}\n');
+    if (meta) writeFileSync(join(org, `${id}.json`), JSON.stringify(meta));
+  };
+  mk('local_a', { title: 'Sửa lỗi token=abcdef123456', userSelectedFolders: ['C:\\work\\demo'], emailAddress: 'x@y.z' });
+  mk('local_b', null);
+  mkdirSync(join(org, 'not-a-session'), { recursive: true });
+  const list = listCoworkSessions({ coworkDirs: [tmp] });
+  const a = list.find((x) => x.meta.folder), b = list.find((x) => !x.meta.folder);
+  ok('Cowork: liệt kê phiên, title đã redact, folder, không giữ metadata khác', list.length === 2 && a?.meta.title === 'Sửa lỗi token=***'
+    && a.meta.folder === 'C:\\work\\demo' && !('emailAddress' in a.meta) && b?.meta.title === null, JSON.stringify(list.map((x) => x.meta)));
+  const ra = asCowork({ cwd: 'C:\\x\\outputs', customTitle: null }, a.meta), rb = asCowork({ cwd: 'C:\\x\\outputs', customTitle: null }, b.meta);
+  ok('Cowork: source, project = folder đã chọn, (cowork) khi không có folder', ra.source === 'cowork' && ra.cwd === 'C:\\work\\demo'
+    && !ra.project && ra.customTitle === a.meta.title && rb.project === '(cowork)' && rb.cwd === null);
+  ok('Cowork: coworkDirs [] = tắt', coworkRoots({ coworkDirs: [] }).length === 0);
+  rmSync(tmp, { recursive: true, force: true });
+}
+
 const search = await getJson('/api/search?q=a');
 ok('GET /api/search', search.status === 200 && Array.isArray(search.body?.sessions) && Array.isArray(search.body?.summaries));
 const plain = await getJson('/api/search?q=dinh'), accented = await getJson('/api/search?q=%C4%91%E1%BB%8Bnh');

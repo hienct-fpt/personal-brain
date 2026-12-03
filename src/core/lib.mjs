@@ -17,6 +17,7 @@ const DEFAULTS = {
   copilotDir: '~/.copilot',     // GitHub Copilot CLI; null = don't read
   vscodeUserDirs: null,         // VS Code user dirs for Copilot Chat; null = auto-detect (stable + Insiders), [] = off
   antigravityDir: '~/.gemini',  // Google Antigravity (~/.gemini/{antigravity,antigravity-ide,antigravity-cli}); null = don't read
+  coworkDirs: null,             // Claude Desktop Cowork local-agent-mode-sessions dirs; null = auto-detect, [] = off
   projectDepth: { '*': 1 },
   aliases: [],
   exclude: ['(personal-brain)'],
@@ -66,7 +67,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   lines_added INTEGER, lines_removed INTEGER,
   tools TEXT, files_edited TEXT,             -- JSON
   tool_errors INTEGER, subagents INTEGER,
-  source TEXT,                               -- claude (NULL) | copilot-cli | copilot-vscode | antigravity | antigravity-ide | antigravity-cli
+  source TEXT,                               -- claude (NULL) | cowork | copilot-cli | copilot-vscode | antigravity | antigravity-ide | antigravity-cli
   lines_code INTEGER, lines_doc INTEGER, lines_other INTEGER);  -- lines added by Edit/Write calls, by file type (NULL = not measured)
 CREATE INDEX IF NOT EXISTS ix_sessions_project ON sessions(project, started_at);
 

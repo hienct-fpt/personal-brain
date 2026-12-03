@@ -4,7 +4,7 @@
 //   node scripts/uninstall.mjs [--dir <path>] [--purge] [--dry-run]
 //
 //   Removes the SessionEnd hook from ~/.claude/settings.json, the MCP server "personal-brain" (Claude Code, Copilot CLI,
-//   VS Code, Antigravity) and the `brain` command.
+//   VS Code, Antigravity, Claude Desktop) and the `brain` command.
 //   Code files are removed; data (brain.db, config.json, secrets.json) is KEPT unless --purge.
 //   cleanupPeriodDays is left unchanged.
 import { existsSync, readFileSync, rmSync, writeFileSync, cpSync, readdirSync } from 'node:fs';
@@ -13,6 +13,8 @@ import { spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 
 const argv = process.argv.slice(2);
+// --help must never fall through to the real uninstall
+if (argv.includes('--help') || argv.includes('-h')) { console.log(readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 9).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(0); }
 const opt = (n, d) => { const i = argv.indexOf(n); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
 const DIR = resolve(opt('--dir', join(homedir(), '.personal-brain')).replace(/^~(?=$|[\\/])/, homedir()));
 const PURGE = argv.includes('--purge'), DRY = argv.includes('--dry-run');
@@ -61,7 +63,12 @@ if (existsSync(settingsPath)) {
     [join(homedir(), '.copilot', 'mcp-config.json'), 'mcpServers'],
     ...['Code', 'Code - Insiders'].map((d) => [join(vsBase, d, 'User', 'mcp.json'), 'servers']),
     [join(homedir(), '.gemini', 'config', 'mcp_config.json'), 'mcpServers'],
+    [join(vsBase, 'Claude', 'claude_desktop_config.json'), 'mcpServers'], // Claude Desktop / Cowork (classic build)
   ];
+  // Claude Desktop Store (MSIX) build: %LOCALAPPDATA%/Claude-Data/<package>/claude_desktop_config.json
+  const cd = join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'Claude-Data');
+  if (process.platform === 'win32' && existsSync(cd)) for (const e of readdirSync(cd, { withFileTypes: true }))
+    if (e.isDirectory()) targets.push([join(cd, e.name, 'claude_desktop_config.json'), 'mcpServers']);
   for (const [file, key] of targets) {
     if (!existsSync(file)) continue;
     let cfg; try { cfg = JSON.parse(readFileSync(file, 'utf8')); } catch { continue; }

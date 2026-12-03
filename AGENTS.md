@@ -1,6 +1,6 @@
 # Personal Brain — agent guide
 
-Local dashboard: reads Claude Code, GitHub Copilot and Google Antigravity transcripts → SQLite (`node:sqlite`) → HTTP server + plain-JS dashboard, plus a read-only MCP server (`personal-brain`).
+Local dashboard: reads Claude Code (+ Claude Desktop Cowork), GitHub Copilot and Google Antigravity transcripts → SQLite (`node:sqlite`) → HTTP server + plain-JS dashboard, plus a read-only MCP server (`personal-brain`).
 Node >= 22.5, all ES modules (`.mjs`), 1 dependency (`@anthropic-ai/sdk`). No framework, no bundler.
 
 ## Commands

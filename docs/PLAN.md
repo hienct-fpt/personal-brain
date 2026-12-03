@@ -40,6 +40,7 @@ flowchart LR
   H["SessionEnd hook<br/>hook-sessionend.mjs (background)"] --> I
   CP["GitHub Copilot<br/>~/.copilot/session-state/*/events.jsonl<br/>VS Code workspaceStorage/*/chatSessions"] -->|"copilot.mjs"| I
   AG["Google Antigravity<br/>~/.gemini/antigravity*/brain/*/.system_generated/logs/transcript.jsonl"] -->|"antigravity.mjs"| I
+  CW["Claude Desktop Cowork<br/>local-agent-mode-sessions/**/.claude/projects/*/*.jsonl"] -->|"cowork.mjs"| I
   I["ingest.mjs<br/>incremental by mtime/size signature"] --> DB[("brain.db")]
   DB --> S["server.mjs<br/>127.0.0.1:4377"]
   S --> UI["dashboard<br/>public/index.html"]
@@ -48,7 +49,7 @@ flowchart LR
   SM --> P["providers.mjs<br/>Claude / OpenAI / Gemini / Azure / OpenAI-compatible"]
   SM -->|"store result"| DB
   DB -->|"read-only"| M["mcp.mjs (stdio)<br/>brain_search / brain_get / brain_related<br/>brain_project / brain_recent / brain_profile"]
-  M --> CC["Claude Code (any project)<br/>Copilot · Antigravity"]
+  M --> CC["Claude Code (any project)<br/>Claude Desktop/Cowork · Copilot · Antigravity"]
 ```
 
 After every ingest or summary, the `search_fts` (FTS5) index is fully rebuilt from `sessions`, `prompts`, `knowledge`, `summaries` and `extensions` (name + description + outline only). At ~1,200 rows this takes about 0.4 s. The `entities` table is rebuilt in the same pass (~1 s on ~100 sessions).
@@ -59,7 +60,7 @@ After every ingest or summary, the `search_fts` (FTS5) index is fully rebuilt fr
 flowchart TD
   A([ingest]) --> B{"--full?"}
   B -- yes --> B1["Clear ingest_state"] --> C
-  B -- no --> C["List transcripts in claudeProjectsDir<br/>+ Copilot + Antigravity"]
+  B -- no --> C["List transcripts in claudeProjectsDir<br/>+ Copilot + Antigravity + Cowork"]
   C --> D{"mtime/size signature<br/>differs from ingest_state?"}
   D -- no --> C
   D -- yes --> E["parseSession / parseCopilot* / parseAntigravity:<br/>prompts, tools, files, usage, cost (redact secrets)"]
@@ -150,6 +151,7 @@ Launched by Claude Code per session (`claude mcp add --scope user`). The default
 │  ├─ ingest.mjs        # transcripts + memory files → brain.db
 │  ├─ copilot.mjs       # GitHub Copilot CLI + VS Code Copilot Chat sources
 │  ├─ antigravity.mjs   # Google Antigravity (App / IDE / CLI) transcript sources
+│  ├─ cowork.mjs        # Claude Desktop Cowork sessions (Claude Code transcripts in per-session sandboxes)
 │  └─ extensions.mjs    # skills / agents / slash commands on disk + frontmatter/outline summary
 ├─ query/
 │  ├─ query.mjs         # shared queries: FTS5 index + search, project brief, recent sessions

@@ -10,7 +10,8 @@
 //   --no-mcp            don't register the read-only MCP server "personal-brain" (needs the `claude` CLI)
 //   --no-copilot        don't register it for GitHub Copilot (~/.copilot/mcp-config.json, VS Code user mcp.json)
 //   --no-antigravity    don't register it for Google Antigravity (~/.gemini/config/mcp_config.json)
-//   --no-ingest        don't run the first ingest after installing
+//   --no-desktop        don't register it for Claude Desktop / Cowork (claude_desktop_config.json)
+//   --no-ingest       don't run the first ingest after installing
 //   --dry-run           print what would happen, change nothing
 //
 // Upgrades are safe: only code files are replaced. config.json, secrets.json, brain.db and logs are never touched.
@@ -29,7 +30,7 @@ const RUNTIME_FILES = new Set(['config.json', 'secrets.json', 'brain.db', 'brain
 const argv = process.argv.slice(2);
 const flag = (n) => argv.includes(n);
 const opt = (n, d) => { const i = argv.indexOf(n); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
-if (flag('--help') || flag('-h')) { console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 16).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(0); }
+if (flag('--help') || flag('-h')) { console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 17).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(0); }
 const DIR = resolve(opt('--dir', join(homedir(), '.personal-brain')).replace(/^~(?=$|[\\/])/, homedir()));
 const RETENTION = Number(opt('--retention', '365'));
 const DRY = flag('--dry-run');
@@ -196,6 +197,40 @@ if (!flag('--no-mcp') && !flag('--no-antigravity')) {
   }
 }
 
+// ---------- 5e. MCP server for Claude Desktop (chat + Cowork): claude_desktop_config.json, only if Claude Desktop is present ----------
+if (!flag('--no-mcp') && !flag('--no-desktop')) {
+  // Store (MSIX) builds keep it in %LOCALAPPDATA%/Claude-Data/<package>/, classic Windows builds in %APPDATA%/Claude/
+  const base = WIN ? (process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming'))
+    : process.platform === 'darwin' ? join(homedir(), 'Library', 'Application Support') : join(homedir(), '.config');
+  const dirs = [join(base, 'Claude')];
+  if (WIN) {
+    const cd = join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'Claude-Data');
+    if (existsSync(cd)) for (const e of readdirSync(cd, { withFileTypes: true })) if (e.isDirectory()) dirs.push(join(cd, e.name));
+  }
+  const found = dirs.filter((d) => existsSync(d));
+  if (found.length) step('MCP server personal-brain cho Claude Desktop (chat + Cowork)');
+  for (const dir of found) {
+    const file = join(dir, 'claude_desktop_config.json');
+    const entry = { command: process.execPath, args: ['--no-warnings', join(DIR, 'mcp.mjs')] };
+    let cfg = {}, ok = true;
+    if (existsSync(file)) {
+      try { cfg = JSON.parse(readFileSync(file, 'utf8')); }
+      catch { ok = false; info(`⚠ ${file} JSON lỗi — bỏ qua. Thêm tay vào "mcpServers": "personal-brain": ${JSON.stringify(entry)}`); }
+    }
+    if (ok) {
+      if (JSON.stringify(cfg.mcpServers?.['personal-brain']) === JSON.stringify(entry)) info(`${file}: đã có (giữ nguyên)`);
+      else {
+        cfg.mcpServers = { ...(cfg.mcpServers ?? {}), 'personal-brain': entry };
+        if (!DRY) {
+          if (existsSync(file)) cpSync(file, `${file}.${Date.now()}.bak`);
+          writeFileSync(file, JSON.stringify(cfg, null, 2) + '\n');
+        }
+        info(`${DRY ? 'sẽ đăng ký' : 'đã đăng ký'} → ${file} (khởi động lại Claude Desktop để áp dụng)`);
+      }
+    }
+  }
+}
+
 // ---------- 6. `brain` command on PATH ----------
 if (!flag('--no-shim')) {
   step('Lệnh `brain`');
@@ -218,7 +253,7 @@ if (!flag('--no-shim')) {
 
 // ---------- 7. first ingest ----------
 if (!flag('--no-ingest') && !DRY) {
-  step('Đọc transcript Claude Code + GitHub Copilot + Antigravity lần đầu (có thể mất ~1–2 phút)');
+  step('Đọc transcript Claude Code + Cowork + GitHub Copilot + Antigravity lần đầu (có thể mất ~1–2 phút)');
   const r = spawnSync(process.execPath, ['--no-warnings', join(DIR, 'ingest', 'ingest.mjs')], { cwd: DIR, stdio: 'inherit' });
   if (r.status !== 0) info('⚠ ingest lỗi — có thể chạy lại bằng `brain ingest`');
 }

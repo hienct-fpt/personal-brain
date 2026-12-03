@@ -200,7 +200,7 @@ const ago = (ms) => { if (!ms) return '—'; const d = (Date.now() - ms) / 864e5
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const shortModel = (m) => m.replace(/^claude-/, '').replace(/^copilot\/(claude-)?/, 'copilot · ').replace(/^antigravity\//, '').replace(/-(?:low|medium|high)$/i, '');
 // Session source (NULL = Claude Code) → small badge
-const SOURCES = { claude: 'Claude Code', 'copilot-cli': 'Copilot CLI', 'copilot-vscode': 'Copilot VS Code', antigravity: 'Antigravity', 'antigravity-ide': 'Antigravity IDE', 'antigravity-cli': 'Antigravity CLI' };
+const SOURCES = { claude: 'Claude Code', cowork: 'Cowork', 'copilot-cli': 'Copilot CLI', 'copilot-vscode': 'Copilot VS Code', antigravity: 'Antigravity', 'antigravity-ide': 'Antigravity IDE', 'antigravity-cli': 'Antigravity CLI' };
 const srcBadge = (s) => (s.source ? ` <span class="badge" title="${t('Nguồn:')} ${SOURCES[s.source] ?? esc(s.source)}">${SOURCES[s.source] ?? esc(s.source)}</span>` : '');
 
 // Model → color slot by the server's all-time order (/api/usage modelOrder), so a model keeps its color whatever the
@@ -864,7 +864,7 @@ async function renderSettings() {
   <div class="card">
     <h2>${t('🗂 Nguồn dữ liệu')}</h2>
     <div>${t('Nguồn chính: transcript Claude Code (')}<code>~/.claude/projects</code>${t(') — prompt, file sửa, token/model, chi phí, tool lỗi, subagent.')}</div>
-    <div class="note" style="margin-top:6px">${t('Nguồn khác (tự nhận nếu có): GitHub Copilot (')}<code>~/.copilot/session-state</code>, VS Code <code>chatSessions</code>${t(') và Google Antigravity (')}<code>~/.gemini/antigravity*/brain</code>${t(').')}</div>
+    <div class="note" style="margin-top:6px">${t('Nguồn khác (tự nhận nếu có): GitHub Copilot (')}<code>~/.copilot/session-state</code>, VS Code <code>chatSessions</code>${t('), Google Antigravity (')}<code>~/.gemini/antigravity*/brain</code>${t(') và Claude Desktop Cowork (')}<code>local-agent-mode-sessions</code>${t(').')}</div>
   </div>
   </div>`;
 

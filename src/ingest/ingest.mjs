@@ -1,4 +1,4 @@
-// Ingest Claude Code transcripts into brain.db (incremental).
+// Ingest Claude Code (+ Cowork), GitHub Copilot and Antigravity transcripts into brain.db (incremental).
 // Usage: node --no-warnings ingest.mjs [--full]
 import { createReadStream, readdirSync, statSync, existsSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -9,6 +9,7 @@ import { rebuildSearchIndex } from '../query/query.mjs';
 import { ingestExtensions, usageOfToolUse } from './extensions.mjs';
 import { listCopilotSessions, parseCopilotCli, parseCopilotVscode } from './copilot.mjs';
 import { listAntigravitySessions, parseAntigravity } from './antigravity.mjs';
+import { listCoworkSessions, asCowork } from './cowork.mjs';
 
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 // Bump to force a one-time full re-ingest when parseSession starts extracting new data from old transcripts.
@@ -131,7 +132,7 @@ async function parseSession(s, cfg) {
 }
 
 function writeSession(db, s, r, cfg) {
-  const project = projectOf(r.cwd, cfg);
+  const project = r.project ?? projectOf(r.cwd, cfg);
   for (const t of ['sessions', 'prompts', 'usage', 'model_cost', 'ext_usage']) {
     db.prepare(`DELETE FROM ${t} WHERE ${t === 'sessions' ? 'id' : 'session_id'} = ?`).run(s.id);
   }
@@ -139,7 +140,9 @@ function writeSession(db, s, r, cfg) {
 
   const msgs = [...r.msgs.values()];
   const reported = r.costState?.modelUsage ?? null;
-  const external = r.source && r.source !== 'claude';
+  // Cowork = Claude Code in a sandbox: same transcript format and cost handling as Claude, only tagged with its source
+  const tagged = r.source && r.source !== 'claude' ? r.source : null;
+  const external = tagged && tagged !== 'cowork';
   // Distribute each model's reported cost across its messages by token-units.
   if (reported) {
     for (const [model, mu] of Object.entries(reported)) {
@@ -171,7 +174,7 @@ function writeSession(db, s, r, cfg) {
     external ? msgs.reduce((a, x) => a + (x.cost ?? 0), 0) : reported ? r.costState.totalCostUSD : null,
     r.costSource ?? (external ? 'copilot' : reported ? 'reported' : 'none'),
     r.lines?.added ?? r.costState?.totalLinesAdded ?? null, r.lines?.removed ?? r.costState?.totalLinesRemoved ?? null,
-    JSON.stringify(r.tools), JSON.stringify([...r.files]), r.toolErrors, r.subagents, external ? r.source : null,
+    JSON.stringify(r.tools), JSON.stringify([...r.files]), r.toolErrors, r.subagents, tagged,
     r.loc ? r.loc.code : null, r.loc ? r.loc.doc : null, r.loc ? r.loc.other : null); // Copilot sources: only totals, no split
   return project;
 }
@@ -235,16 +238,18 @@ export async function ingest({ full = false, log = console.log } = {}) {
   const sessions = existsSync(cfg.claudeProjectsDir) ? listSessions(cfg.claudeProjectsDir) : [];
   const copilot = listCopilotSessions(cfg);
   const antigravity = listAntigravitySessions(cfg);
+  const cowork = listCoworkSessions(cfg).flatMap((c) => listSessions(c.projectsDir).map((s) => ({ ...s, cowork: c.meta })));
   const state = new Map(db.prepare('SELECT session_id, signature FROM ingest_state').all().map((r) => [r.session_id, r.signature]));
   const dirCwd = new Map();
   let changed = 0;
-  for (const s of [...sessions, ...copilot, ...antigravity]) {
+  for (const s of [...sessions, ...copilot, ...antigravity, ...cowork]) {
     if (state.get(s.id) === s.signature) continue;
     let r;
     try {
       r = s.kind === 'cli' ? await parseCopilotCli(s, cfg)
         : s.kind === 'vscode' ? parseCopilotVscode(s, cfg)
         : s.kind === 'antigravity' ? await parseAntigravity(s, cfg)
+        : s.cowork ? asCowork(await parseSession(s, cfg), s.cowork)
         : await parseSession(s, cfg);
     }
     catch (e) { log(`! ${s.id}: ${e.message}`); continue; }
@@ -276,7 +281,7 @@ export async function ingest({ full = false, log = console.log } = {}) {
   if (ver < INGEST_VERSION) db.exec(`PRAGMA user_version = ${INGEST_VERSION}`);
   const n = db.prepare('SELECT COUNT(*) n FROM sessions').get().n;
   db.close();
-  log(`ingest: ${changed} session thay đổi / ${sessions.length} Claude + ${copilot.length} Copilot + ${antigravity.length} Antigravity, ${n} session trong DB, ${Date.now() - t0} ms`);
+  log(`ingest: ${changed} session thay đổi / ${sessions.length} Claude + ${copilot.length} Copilot + ${antigravity.length} Antigravity + ${cowork.length} Cowork, ${n} session trong DB, ${Date.now() - t0} ms`);
   return { changed, total: n };
 }
 
