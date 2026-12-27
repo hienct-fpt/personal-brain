@@ -203,12 +203,34 @@ const shortModel = (m) => m.replace(/^claude-/, '').replace(/^copilot\/(claude-)
 const SOURCES = { claude: 'Claude Code', cowork: 'Cowork', 'copilot-cli': 'Copilot CLI', 'copilot-vscode': 'Copilot VS Code', antigravity: 'Antigravity', 'antigravity-ide': 'Antigravity IDE', 'antigravity-cli': 'Antigravity CLI' };
 const srcBadge = (s) => (s.source ? ` <span class="badge" title="${t('Nguồn:')} ${SOURCES[s.source] ?? esc(s.source)}">${SOURCES[s.source] ?? esc(s.source)}</span>` : '');
 
-// Model → color slot by the server's all-time order (/api/usage modelOrder), so a model keeps its color whatever the
-// time filter. Models are already merged across sources (Claude Code + Copilot). 8 slots; the rest fold into gray.
+// Model → color: one hue per family (Opus, Sonnet, …), one shade per version — a version bump stays in the family's hue.
+// Newest version = strongest shade, older ones fade toward the background. Based on the server's all-time list
+// (/api/usage modelOrder), so colors do not depend on the time filter.
 let MODEL_ORDER = [];
+const FAMILY_SLOT = { opus: 1, sonnet: 2, haiku: 3, gemini: 4, fable: 7, gpt: 5 };
+const SPARE_SLOTS = [6, 8]; // other families, by all-time order; the rest are gray
+const modelFamily = (m) => m.match(/opus|sonnet|haiku|fable|gemini|gpt/i)?.[0].toLowerCase() ?? m.match(/^[a-z]+/i)?.[0].toLowerCase() ?? m;
+const modelVersion = (m) => (m.match(/\d+/g) ?? []).filter((n) => n.length < 6).map(Number); // drop date suffixes (20251001)
+function newestFirst(a, b) {
+  const x = modelVersion(a), y = modelVersion(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (y[i] ?? -1) - (x[i] ?? -1); if (d) return d; }
+  return a.localeCompare(b);
+}
+// Families in all-time order, versions newest first inside each family
+function sortModels(models) {
+  const fams = [...new Set([...MODEL_ORDER, ...models].map(modelFamily))];
+  return [...models].sort((a, b) => fams.indexOf(modelFamily(a)) - fams.indexOf(modelFamily(b)) || newestFirst(a, b));
+}
 function modelColor(m) {
-  const i = MODEL_ORDER.indexOf(m);
-  return i >= 0 && i < 8 ? `var(--series-${i + 1})` : 'var(--series-other)';
+  const fam = modelFamily(m);
+  const others = [...new Set(MODEL_ORDER.map(modelFamily))].filter((f) => !FAMILY_SLOT[f] && f !== 'auto');
+  const slot = FAMILY_SLOT[fam] ?? SPARE_SLOTS[others.indexOf(fam)];
+  if (!slot) return 'var(--series-other)';
+  const base = `var(--series-${slot})`, versions = MODEL_ORDER.filter((x) => modelFamily(x) === fam).sort(newestFirst);
+  const i = versions.indexOf(m);
+  if (i < 0 || versions.length < 2) return base;
+  const mix = 30 - (95 * i) / (versions.length - 1); // +30% text color (newest) → 65% background (oldest)
+  return `color-mix(in oklab, ${base}, var(${mix > 0 ? '--text-primary' : '--surface-1'}) ${Math.abs(mix).toFixed(1)}%)`;
 }
 
 // ---------- tooltip ----------
@@ -315,8 +337,7 @@ async function renderUsage() {
   const inTok = T.input + T.cache_read + T.cache_write;
   const cacheShare = inTok ? T.cache_read / inTok : 0;
   MODEL_ORDER = u.modelOrder ?? [];
-  const rank = (m) => { const i = MODEL_ORDER.indexOf(m); return i < 0 ? 1e9 : i; };
-  const models = [...new Set(u.daily.map((r) => r.model))].sort((a, b) => rank(a) - rank(b));
+  const models = sortModels(new Set(u.daily.map((r) => r.model)));
   const keys = models.map((m) => ({ key: m, label: shortModel(m), color: modelColor(m) }));
   const byDay = new Map();
   for (const r of u.daily) { const d = byDay.get(r.day) ?? { day: r.day, parts: {} }; d.parts[r.model] = r.cost; byDay.set(r.day, d); }
