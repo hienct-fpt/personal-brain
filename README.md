@@ -1,6 +1,6 @@
 # Personal Brain
 
-A local dashboard that pulls together what you have done with **Claude Code** (including **Claude Desktop Cowork** sessions), **GitHub Copilot** (Copilot CLI + VS Code Copilot Chat) and **Google Antigravity** (App, IDE and CLI), plus a read-only MCP server so any of them can look things up in that history:
+A local dashboard that pulls together what you have done with **Claude Code** (including **Claude Desktop Cowork** sessions), **GitHub Copilot** (Copilot CLI + VS Code Copilot Chat) **Google Antigravity** (App, IDE and CLI) and **Kiro** (IDE), plus a read-only MCP server so any of them can look things up in that history:
 
 - **Projects**: what you are working on, what is done, decisions, knowledge. Includes an activity heatmap, a weekly timeline, a Kanban board and AI summaries.
 - **AI usage**: tokens, models, cost by day / project / model / hour of day; cache hit rate, tool errors, subagents. An **AI usage effectiveness** card shows 4 boxes: cost per 1,000 code lines, active hours per 1,000 code lines (both colored against your own projects, P25/P75), rework and tool-error rate. The per-project figures are on each project page. Each project page also shows **hours per 1,000 code lines** (time working with AI: gaps between API calls ≤ 30 min; shown next to the IPA/SEC median of 3.76 SLOC/person-hour ≈ 266 h/KLOC, which covers all 5 phases and all people, so it is a reference, not a like-for-like comparison) and **$ per 1,000 code lines** (lines added by Edit/Write, documents like `.md`/`.docx` excluded, so doc-heavy projects are not flattered). Only Claude Code sessions are measured; after upgrading, the first ingest re-reads all transcripts once to fill it.
@@ -8,7 +8,7 @@ A local dashboard that pulls together what you have done with **Claude Code** (i
 - **🧩 Skills**: which skills, subagents and slash commands exist on your machine (user, claude.ai-synced, plugins, every project's `.claude/`) and which ones you actually use — call counts, sessions, last use, projects — each with a content summary (frontmatter description + heading outline). On top, **🩺 Skill health** tells you what to do about them: skills that are never used (and the context tokens they cost every session), description lint (too vague, no "use when…", too long, near-duplicates), and **new-skill candidates** — prompts you keep retyping — with a "Soạn skill" button that has your AI provider draft a `SKILL.md` you can edit and install (never overwrites). A "Gỡ" button moves an unused skill to `removed-skills/` in the app folder (restorable). For a symlinked/junctioned skill only the link is removed — the linked folder is never touched and its path is saved in `LINK.txt`. Plugin and claude.ai-synced skills are never touched.
 - **Personal knowledge for Claude**: Claude Code can search your past sessions, prompts, memory files and AI summaries from any project via MCP.
 
-Data is read straight from Claude Code transcripts (`~/.claude/projects`), Claude Desktop Cowork sessions (`local-agent-mode-sessions`), Copilot CLI sessions (`~/.copilot/session-state`), VS Code Copilot Chat history (`<VS Code user dir>/workspaceStorage/*/chatSessions`) and Google Antigravity transcripts (`~/.gemini/antigravity*/brain/*/.system_generated/logs/transcript.jsonl`), stored in SQLite (`node:sqlite`) and **stays on your machine**.
+Data is read straight from Claude Code transcripts (`~/.claude/projects`), Claude Desktop Cowork sessions (`local-agent-mode-sessions`), Copilot CLI sessions (`~/.copilot/session-state`), VS Code Copilot Chat history (`<VS Code user dir>/workspaceStorage/*/chatSessions`), Google Antigravity transcripts (`~/.gemini/antigravity*/brain/*/.system_generated/logs/transcript.jsonl`) and Kiro sessions (`~/.kiro/sessions`), stored in SQLite (`node:sqlite`) and **stays on your machine**.
 AI summaries are optional and support Anthropic (Claude), OpenAI, Google Gemini, Azure OpenAI and OpenAI-compatible APIs (OpenRouter, DeepSeek, Groq, Ollama…).
 
 The dashboard UI is in Vietnamese.
@@ -197,6 +197,7 @@ flowchart LR
   T["Claude Code transcripts<br/>~/.claude/projects"] --> I["ingest/ingest.mjs"]
   CP["Copilot CLI ~/.copilot/session-state<br/>VS Code chatSessions"] -->|"copilot.mjs"| I
   AG["Antigravity transcripts<br/>~/.gemini/antigravity*/brain"] -->|"antigravity.mjs"| I
+  KR["Kiro sessions<br/>~/.kiro/sessions"] -->|"kiro.mjs"| I
   CW["Cowork sessions<br/>local-agent-mode-sessions/**/.claude/projects"] -->|"cowork.mjs"| I
   H["SessionEnd hook"] --> I
   I --> DB[("brain.db<br/>+ FTS5 index")]
@@ -227,6 +228,8 @@ flowchart LR
 | `copilotDir` | Copilot CLI home (default `~/.copilot`); `null` = don't read Copilot CLI sessions |
 | `vscodeUserDirs` | VS Code user dirs to read Copilot Chat from; `null` (default) = auto-detect stable + Insiders, `[]` = off |
 | `antigravityDir` | Google Antigravity root dir (default `~/.gemini`, scans `antigravity`, `antigravity-ide`, `antigravity-cli`); `null` = off |
+| `kiroDir` | Kiro home (default `~/.kiro`, reads `sessions/`); `null` = off |
+| `kiroUsdPerCredit` | USD per Kiro credit (default `0.04`, the public add-on price; credits included in Pro…Power work out to `0.02`). Changing it recomputes old sessions on the next ingest |
 | `coworkDirs` | Claude Desktop Cowork `local-agent-mode-sessions` dirs; `null` (default) = auto-detect (`%LOCALAPPDATA%/Claude-Data/*/`, `%APPDATA%/Claude/`, macOS `~/Library/Application Support/Claude/`), `[]` = off |
 | `modelPrices` | Optional USD / 1M token overrides (`{ input, output, cacheRead, cacheWrite }`) for estimating cost of sources without reported USD (e.g. Antigravity) |
 
@@ -235,6 +238,8 @@ GitHub Copilot notes: Copilot sessions are tagged *Copilot CLI* / *Copilot VS Co
 Claude Desktop Cowork notes: Cowork runs Claude Code in a sandbox, so each session folder holds a normal Claude Code transcript, read with the same parser and tagged *Cowork*. The project is the folder you picked for the session (sessions without one go to `(cowork)`), and the title comes from Cowork. Only the transcript and the session's title/folder are read — never the sandbox's credentials or audit log. Transcripts carry no `cost-state`, so cost is estimated from tokens (on a Max/Pro plan this is an API-price equivalent, not what you pay). Cowork sessions are picked up by the periodic refresh.
 
 Google Antigravity notes: Antigravity sessions are tagged *Antigravity* / *Antigravity IDE* / *Antigravity CLI*; effort suffixes (`-low` / `-medium` / `-high`) are stripped from model names so they merge with the same models from other tools. Transcripts record prompts, tokens (`input_tokens`, `cache_read_tokens`, `output_tokens` — implicit caching has no separate `cache_write` field), models, tool calls, subagents, skill reads, edited files and code lines; cost is estimated from tokens using API list prices (`modelPrices`, tagged `est.`). Skills in `~/.gemini/config/skills/`, `~/.gemini/skills/`, `~/.agents/skills/` and project `.agents/` / `.agent/` folders are included in the 🧩 Skills inventory. Antigravity sessions are picked up by the periodic refresh.
+
+Kiro notes: sessions are tagged *Kiro*. Kiro writes **credits, not tokens**, so token columns are 0 and cost = credits × `kiroUsdPerCredit` (an estimate, not your invoice). Credits come from the running `creditSplit` totals after each request, including sub-agents and the turn in progress; sub-agent credits are attributed to the model of the sub-agent active at that moment (approximate when several run in parallel). Prompts, tool calls, skills, sub-agents, edited files and code lines are recorded too. Kiro sessions are picked up by the periodic refresh.
 
 ## Development
 
@@ -280,6 +285,7 @@ src/
     ingest.mjs         transcripts + memory files → brain.db
     copilot.mjs        GitHub Copilot sources: Copilot CLI events.jsonl, VS Code chatSessions (.json / .jsonl mutation log)
     antigravity.mjs    Google Antigravity sources: App, IDE and CLI brain/<id>/.system_generated/logs/transcript.jsonl
+    kiro.mjs           Kiro sessions: session.json, messages.jsonl, sub-executions/*.jsonl (credits, no tokens)
     cowork.mjs         Claude Desktop Cowork sessions: per-session .claude/projects + title / picked folder
     extensions.mjs     skills / agents / slash commands on disk
     skills.mjs         skill health + new-skill candidates (query/); draft-skill.mjs drafts a SKILL.md (ai/)

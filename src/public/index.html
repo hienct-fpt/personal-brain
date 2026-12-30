@@ -200,7 +200,7 @@ const ago = (ms) => { if (!ms) return '—'; const d = (Date.now() - ms) / 864e5
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const shortModel = (m) => m.replace(/^claude-/, '').replace(/^copilot\/(claude-)?/, 'copilot · ').replace(/^antigravity\//, '').replace(/-(?:low|medium|high)$/i, '');
 // Session source (NULL = Claude Code) → small badge
-const SOURCES = { claude: 'Claude Code', cowork: 'Cowork', 'copilot-cli': 'Copilot CLI', 'copilot-vscode': 'Copilot VS Code', antigravity: 'Antigravity', 'antigravity-ide': 'Antigravity IDE', 'antigravity-cli': 'Antigravity CLI' };
+const SOURCES = { claude: 'Claude Code', cowork: 'Cowork', 'copilot-cli': 'Copilot CLI', 'copilot-vscode': 'Copilot VS Code', antigravity: 'Antigravity', 'antigravity-ide': 'Antigravity IDE', 'antigravity-cli': 'Antigravity CLI', kiro: 'Kiro' };
 const srcBadge = (s) => (s.source ? ` <span class="badge" title="${t('Nguồn:')} ${SOURCES[s.source] ?? esc(s.source)}">${SOURCES[s.source] ?? esc(s.source)}</span>` : '');
 
 // Model → color: one hue per family (Opus, Sonnet, …), one shade per version — a version bump stays in the family's hue.
@@ -374,11 +374,11 @@ async function renderUsage() {
     <div class="card"><h2>${t('Session tốn nhiều nhất')}</h2><table>
       <tr><th>Session</th><th>${t('Ngày')}</th><th class="n">Prompt</th><th class="n">${t('Chi phí')}</th></tr>
       ${u.topSessions.map((s) => `<tr><td><a href="#/projects/${encodeURIComponent(s.project)}">${esc(s.project)}</a><br><span class="muted">${esc(s.title ?? '')}</span>${srcBadge(s)}</td>
-        <td class="n">${day(s.started_at)}</td><td class="n">${s.n_prompts}</td><td class="n">${usd(s.cost_usd)}${s.cost_source === 'estimated' ? t(' <span class="badge" title="Ước tính từ token">ước</span>') : ''}</td></tr>`).join('')}
+        <td class="n">${day(s.started_at)}</td><td class="n">${s.n_prompts}</td><td class="n">${usd(s.cost_usd)}${s.cost_source === 'estimated' ? t(' <span class="badge" title="Ước tính từ token">ước</span>') : s.cost_source === 'kiro' ? t(' <span class="badge" title="Ước tính từ credit Kiro">ước</span>') : ''}</td></tr>`).join('')}
     </table></div>
   </div>
   <div class="note">${t('Nguồn: transcript Claude Code (')}<code>~/.claude/projects</code>${t(') — chi phí lấy từ')} <code>cost-state</code> ${t('do Claude Code tự tính theo giá API list (không phải hoá đơn thực nếu dùng gói subscription).')}
-  ${u.bySource.some((x) => x.source !== 'claude') ? `${t('GitHub Copilot (CLI + VS Code Chat): chi phí = AI credits × $0.01 (chat VS Code cũ không ghi credits nên tính $0). Antigravity: ước tính từ token theo bảng giá API (modelPrices), transcript không ghi cache write. Theo nguồn:')} ${u.bySource.map((x) => `${SOURCES[x.source] ?? esc(x.source)} ${x.sessions} ${t('session ·')} ${usd(x.cost)}`).join(' · ')}.` : ''} ${S.est ? `${S.est} ${t('session thiếu cost-state được ước tính từ token.')}` : ''}
+  ${u.bySource.some((x) => x.source !== 'claude') ? `${t('GitHub Copilot (CLI + VS Code Chat): chi phí = AI credits × $0.01 (chat VS Code cũ không ghi credits nên tính $0). Antigravity: ước tính từ token theo bảng giá API (modelPrices), transcript không ghi cache write. Theo nguồn:')} ${u.bySource.map((x) => `${SOURCES[x.source] ?? esc(x.source)} ${x.sessions} ${t('session ·')} ${x.credits ? `${x.credits.toFixed(2)} credits ≈ ` : ''}${usd(x.cost)}`).join(' · ')}.` : ''} ${u.bySource.some((x) => x.source === 'kiro') ? `${t('Kiro chỉ ghi credit, không ghi token (token hiển thị 0); chi phí = credit × đơn giá kiroUsdPerCredit:')} $${esc(u.kiroUsdPerCredit)}.` : ''} ${S.est ? `${S.est} ${t('session thiếu cost-state được ước tính từ token.')}` : ''}
   ${t('Chi phí theo ngày = chi phí session chia theo token của từng lượt gọi.')}</div>`;
 
   app.querySelectorAll('[data-days]').forEach((b) => b.onclick = () => { usageDays = Number(b.dataset.days); renderUsage(); });
@@ -588,7 +588,7 @@ async function renderProjectDetail(name) {
     return h + (e.kind === 'done'
       ? `<div class="ev done"><div class="d">${day(e.ts)} ${t('· ✅ Hoàn thành')}</div><div>${esc(e.text)}</div></div>`
       : `<div class="ev"><div class="d">${dt(e.s.started_at)}</div><div class="t">${esc(e.s.title ?? t('(không tiêu đề)'))}${srcBadge(e.s)}</div>
-         <div class="m">${e.s.n_prompts} ${t('prompt ·')} ${usd(e.s.cost_usd)}${e.s.cost_source === 'estimated' ? t(' (ước)') : ''}${e.s.lines_added != null ? ` · +${e.s.lines_added}/−${e.s.lines_removed} ${t('dòng')}` : ''}</div></div>`);
+         <div class="m">${e.s.n_prompts} ${t('prompt ·')} ${usd(e.s.cost_usd)}${e.s.cost_source === 'estimated' || e.s.cost_source === 'kiro' ? t(' (ước)') : ''}${e.s.lines_added != null ? ` · +${e.s.lines_added}/−${e.s.lines_removed} ${t('dòng')}` : ''}</div></div>`);
   }).join('');
 
   // files grouped by folder
@@ -885,7 +885,7 @@ async function renderSettings() {
   <div class="card">
     <h2>${t('🗂 Nguồn dữ liệu')}</h2>
     <div>${t('Nguồn chính: transcript Claude Code (')}<code>~/.claude/projects</code>${t(') — prompt, file sửa, token/model, chi phí, tool lỗi, subagent.')}</div>
-    <div class="note" style="margin-top:6px">${t('Nguồn khác (tự nhận nếu có): GitHub Copilot (')}<code>~/.copilot/session-state</code>, VS Code <code>chatSessions</code>${t('), Google Antigravity (')}<code>~/.gemini/antigravity*/brain</code>${t(') và Claude Desktop Cowork (')}<code>local-agent-mode-sessions</code>${t(').')}</div>
+    <div class="note" style="margin-top:6px">${t('Nguồn khác (tự nhận nếu có): GitHub Copilot (')}<code>~/.copilot/session-state</code>, VS Code <code>chatSessions</code>${t('), Google Antigravity (')}<code>~/.gemini/antigravity*/brain</code>, Kiro <code>~/.kiro/sessions</code>${t(') và Claude Desktop Cowork (')}<code>local-agent-mode-sessions</code>${t(').')}</div>
   </div>
   </div>`;
 

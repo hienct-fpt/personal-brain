@@ -66,7 +66,9 @@ function usage(days) {
     topSessions: all(`SELECT id, project, title, started_at, ended_at, n_prompts, cost_usd, cost_source, source
       FROM sessions WHERE ended_at >= ? ORDER BY cost_usd DESC LIMIT 12`, sinceMs(days)),
     bySource: all(`SELECT COALESCE(source, 'claude') source, COUNT(*) sessions, COALESCE(SUM(n_prompts),0) prompts,
-      COALESCE(SUM(cost_usd),0) cost FROM sessions WHERE ended_at >= ? GROUP BY 1 ORDER BY cost DESC`, sinceMs(days)),
+      COALESCE(SUM(cost_usd),0) cost, SUM((SELECT SUM(credits) FROM usage u WHERE u.session_id = sessions.id)) credits
+      FROM sessions WHERE ended_at >= ? GROUP BY 1 ORDER BY cost DESC`, sinceMs(days)),
+    kiroUsdPerCredit: loadConfig().kiroUsdPerCredit,
     byHour: all(`SELECT CAST(strftime('%H', ts/1000, 'unixepoch', 'localtime') AS INTEGER) hour, SUM(cost_usd) cost, COUNT(*) calls
       FROM usage WHERE day >= ? GROUP BY hour`, d),
   };
@@ -239,13 +241,14 @@ function insights(days) {
   const pct = (v) => Math.round(v * 100);
 
   // 1. Model mix: Opus share of cost, with saving estimate from observed cost-per-unit of Sonnet vs Opus.
-  const byModel = all('SELECT model, COALESCE(SUM(cost_usd),0) cost, COALESCE(SUM(units),0) units FROM usage WHERE day >= ? GROUP BY model', d);
+  const byModel = all(`SELECT model, COALESCE(SUM(cost_usd),0) cost, COALESCE(SUM(units),0) units,
+    COALESCE(SUM(CASE WHEN units > 0 THEN cost_usd END),0) unit_cost FROM usage WHERE day >= ? GROUP BY model`, d); // unit_cost: leaves out Kiro (credits, no tokens)
   const total = byModel.reduce((a, m) => a + m.cost, 0);
   const sum = (k, f) => byModel.filter((m) => m.model.includes(k)).reduce((a, m) => a + m[f], 0);
   const opus = sum('opus', 'cost');
   if (total >= R.minCost && opus / total >= R.opusShare) {
     const ratio = sum('sonnet', 'units') > 0 && sum('opus', 'units') > 0
-      ? (sum('sonnet', 'cost') / sum('sonnet', 'units')) / (opus / sum('opus', 'units')) : null;
+      ? (sum('sonnet', 'unit_cost') / sum('sonnet', 'units')) / (sum('opus', 'unit_cost') / sum('opus', 'units')) : null;
     const saving = ratio != null && ratio < 1 ? opus * 0.5 * (1 - ratio) : null;
     tips.push({
       id: 'opus', level: opus / total >= 0.9 ? 'high' : 'medium',

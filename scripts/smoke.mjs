@@ -377,6 +377,50 @@ ok('GET /api/skills', skApi.status === 200 && Array.isArray(skApi.body?.skills) 
   rmSync(tmp, { recursive: true, force: true });
 }
 
+// Kiro: credits from running totals (main + sub-agent), prompts, edits, skills against a synthetic session.
+{
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { listKiroSessions, parseKiro } = await import('../src/ingest/kiro.mjs');
+  const tmp = mkdtempSync(join(tmpdir(), 'pb-kiro-'));
+  const dir = join(tmp, 'sessions', 'ws1', 'sess_k1'), cwd = join(tmp, 'ws', 'demo-app');
+  mkdirSync(join(dir, 'sub-executions'), { recursive: true });
+  const at = (s) => new Date(Date.UTC(2026, 11, 1, 1, 0, s)).toISOString();
+  const jsonl = (rows) => rows.map(([s, payload], i) => JSON.stringify({ id: `r${i}`, timestamp: at(s), payload })).join('\n') + '\n{"partial';
+  const split = (main, delegated, auxiliary = 0) => ({ type: 'session_metadata', key: 'creditSplit', value: { main, delegated, auxiliary } });
+  writeFileSync(join(dir, 'session.json'), JSON.stringify({ title: 'Demo', workspacePaths: [cwd], modelId: 'claude-opus-5.5' }));
+  const summary = { type: 'usage_summary', promptTurnSummaries: [{ unit: 'credit', usage: 3.5 }] };
+  const user = { type: 'user', content: 'sửa bug token=abcdef123456' };
+  writeFileSync(join(dir, 'messages.jsonl'), jsonl([
+    [0, user], [1, split(0, 0, 0.5)],
+    [2, { type: 'assistant', content: 'x', reasoningModelId: 'qdev::claude-opus-5.5' }],
+    [2, { type: 'tool_call', toolCallId: 'a', toolName: 'str_replace', args: { path: 'src/app.js', oldStr: 'old', newStr: 'new1\nnew2' } }],
+    [3, { type: 'tool_result', toolCallId: 'a', success: true }],
+    [3, { type: 'tool_call', toolCallId: 'b', toolName: 'fs_write', args: { path: 'src/fail.js', text: 'x\ny' } }],
+    [4, { type: 'tool_result', toolCallId: 'b', success: false }],
+    [4, { type: 'tool_call', toolCallId: 'c', toolName: 'load_resource', args: { id: 'skill::demo-skill' } }],
+    [5, split(1, 0, 0.5)], [6, { type: 'sub_agent_start', subAgentName: 'miner', toolName: 'invoke_sub_agent' }],
+    [9, split(1, 2, 0.5)], [10, summary],
+  ]));
+  writeFileSync(join(dir, 'sub-executions', 's1.jsonl'), jsonl([[8, { type: 'assistant', content: 'y', reasoningModelId: 'qdev::claude-sonnet-5.5' }]]));
+  const cfg = { kiroDir: tmp, kiroUsdPerCredit: 0.04 };
+  const list = listKiroSessions(cfg);
+  const k = await parseKiro(list[0], cfg);
+  const rows = [...k.msgs.values()], sum = (f, xs = rows) => xs.reduce((a, x) => a + x[f], 0);
+  ok('Kiro: credit + chi phí theo model (agent chính / sub-agent), token = 0', list.length === 1 && list[0].id === 'kiro:k1'
+    && Math.abs(sum('credits') - 3.5) < 1e-9 && Math.abs(sum('cost') - 0.14) < 1e-9 && sum('input') + sum('output') === 0
+    && sum('credits', rows.filter((x) => x.model === 'claude-sonnet-5.5')) === 2, JSON.stringify(rows));
+  ok('Kiro: prompt đã redact, chỉ tính edit thành công, skill/agent, lỗi', k.prompts[0]?.text === 'sửa bug token=***' && k.cwd === cwd
+    && k.files.size === 1 && k.loc.code === 2 && k.lines?.removed === 1 && k.toolErrors === 1 && k.subagents === 1
+    && k.ext.some((x) => x.kind === 'skill' && x.name === 'demo-skill') && k.ext.some((x) => x.kind === 'agent' && x.name === 'miner'), JSON.stringify({ loc: k.loc, ext: k.ext }));
+  ok('Kiro: đổi đơn giá → signature đổi; kiroDir null → tắt', listKiroSessions({ ...cfg, kiroUsdPerCredit: 0.02 })[0].signature !== list[0].signature
+    && listKiroSessions({ kiroDir: null }).length === 0);
+  writeFileSync(join(dir, 'messages.jsonl'), jsonl([[0, user], [10, summary]]));
+  const old = [...(await parseKiro(listKiroSessions(cfg)[0], cfg)).msgs.values()];
+  ok('Kiro: không có creditSplit → dùng usage_summary', old.length === 1 && old[0].credits === 3.5, JSON.stringify(old));
+  rmSync(tmp, { recursive: true, force: true });
+}
+
 // Claude Desktop Cowork: session listing + metadata (title, picked folder) against a synthetic local-agent-mode-sessions tree.
 {
   const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
