@@ -8,7 +8,7 @@ import { getApiKey, setApiKey, keyHint } from './core/secrets.mjs';
 import { PROVIDERS, ProviderError, listModels, providerReady } from './ai/providers.mjs';
 import { ingest } from './ingest/ingest.mjs';
 import { search as ftsSearch, ensureSearchIndex, extensionsOverview, profile } from './query/query.mjs';
-import { listKit, installSkillText, removeSkillFolder, targetDir } from './kit.mjs';
+import { installSkillText, removeSkillFolder, targetDir } from './core/skill-files.mjs';
 import { normPrompt, isNoisePrompt, skillHealth, skillCandidates } from './query/skills.mjs';
 import { draftSkill } from './ai/draft-skill.mjs';
 import { tr, getLang, setLang, dictFor, LANGS } from './core/i18n.mjs';
@@ -209,14 +209,6 @@ function project(name) {
     daily: all('SELECT day, SUM(cost_usd) cost FROM usage WHERE project = ? GROUP BY day ORDER BY day', name),
     byModel: all(`SELECT ${MODEL} model, SUM(cost_usd) cost FROM usage WHERE project = ? GROUP BY 1 ORDER BY cost DESC`, name),
   };
-}
-
-// Starter kit (src/kit) + where each item is already installed (same kind + name in a user/project .claude/ or .agents/).
-function kit() {
-  const where = all("SELECT kind, name, scope, project, path FROM extensions WHERE scope IN ('user', 'project')");
-  const userTag = (p) => { const s = String(p ?? '').replace(/\\/g, '/'); return s.includes('/.gemini/') ? '~/.gemini' : s.includes('/.agents/') ? '~/.agents' : '~/.claude'; };
-  return listKit().map(({ src, ...x }) => ({ ...x,
-    installed: [...new Set(where.filter((w) => w.kind === x.kind && w.name === x.name).map((w) => w.project ?? userTag(w.path)))] }));
 }
 
 // FTS5 ranked search (accent-insensitive, prefix match) grouped for the search view.
@@ -470,7 +462,6 @@ const server = createServer(async (req, res) => {
     if (p === '/api/projects') return send(res, 200, projects());
     if (p === '/api/activity') return send(res, 200, activity(url.searchParams.get('name'), Number(url.searchParams.get('days') ?? 182)));
     if (p === '/api/project') return send(res, 200, project(url.searchParams.get('name') ?? ''));
-    if (p === '/api/kit') return send(res, 200, kit());
     if (p === '/api/profile') return send(res, 200, profile(db).map(({ path, ...k }) => k));
     if (p === '/api/extensions') return send(res, 200, extensionsOverview(db, { since: sinceMs(Number(url.searchParams.get('days') ?? 0)) }));
     if (p === '/api/extension') {

@@ -100,9 +100,6 @@ if (firstExt) {
 }
 ok('GET /api/extension path lạ → 404', (await getJson('/api/extension?path=C%3A%2Fwindows%2Fwin.ini')).status === 404);
 
-const kitApi = await getJson('/api/kit');
-ok('GET /api/kit', kitApi.status === 200 && kitApi.body?.length >= 9 && kitApi.body.every((x) => x.name && x.kind && x.description && !('src' in x)), `${kitApi.body?.length ?? 0} mẫu`);
-
 // Dashboard in every language: run the page script against a fake DOM + this server, render every page, and check that
 // nothing throws and no string is missing from the dictionary (t.missing is filled when a non-vi language lacks an entry).
 {
@@ -219,7 +216,7 @@ ok('GET /api/skills', skApi.status === 200 && Array.isArray(skApi.body?.skills) 
   ok('POST /api/skill-draft thiếu ví dụ → 400', (await postJson('/api/skill-draft', { examples: [] })).status === 400);
   // Removing skills: the folder is moved (restorable), links/odd paths are refused. Real inventory is only probed with requests that must be refused.
   const { mkdirSync, writeFileSync, symlinkSync, readFileSync } = await import('node:fs');
-  const { removeSkillFolder } = await import('../src/kit.mjs');
+  const { removeSkillFolder } = await import('../src/core/skill-files.mjs');
   const trash = join(tmp, 'trash'), mk = (n) => { mkdirSync(join(tmp, '.claude', 'skills', n), { recursive: true }); writeFileSync(join(tmp, '.claude', 'skills', n, 'SKILL.md'), content); return join(tmp, '.claude', 'skills', n, 'SKILL.md'); };
   const rm1 = removeSkillFolder(mk('to-remove'), { trashDir: trash });
   ok('removeSkillFolder chuyển vào thùng rác, khôi phục được', rm1.ok && !existsSync(join(tmp, '.claude', 'skills', 'to-remove')) && readFileSync(join(rm1.movedTo, 'SKILL.md'), 'utf8') === content);
@@ -236,29 +233,6 @@ ok('GET /api/skills', skApi.status === 200 && Array.isArray(skApi.body?.skills) 
   ok('POST /api/skill-remove thiếu x-brain → 403', (await postJson('/api/skill-remove', { path: real }, {})).status === 403);
   const foreignCopy = skApi.body?.skills?.flatMap((s) => s.copies).find((c) => c.scope === 'plugin' || c.scope === 'synced');
   if (foreignCopy) ok('POST /api/skill-remove skill plugin/synced → 400, file còn nguyên', (await postJson('/api/skill-remove', { path: foreignCopy.path })).status === 400 && existsSync(foreignCopy.path));
-  rmSync(tmp, { recursive: true, force: true });
-}
-
-// brain kit CLI against a throwaway project dir: add all → files exist; re-add → same; modified copy survives remove.
-{
-  const { mkdtempSync, existsSync, appendFileSync, rmSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const tmp = mkdtempSync(join(tmpdir(), 'pb-kit-'));
-  const kit = (...a) => spawnSync(process.execPath, ['--no-warnings', join(root, 'src', 'kit.mjs'), ...a, '--dir', tmp], { encoding: 'utf8' });
-  const dry = kit('add', 'all', '--dry-run');
-  ok('brain kit --dry-run không ghi gì', dry.status === 0 && dry.stdout.includes('sẽ thêm') && !dry.stdout.includes('đã thêm') && !existsSync(join(tmp, '.claude')));
-  const add = kit('add', 'all');
-  const dot = join(tmp, '.claude');
-  ok('brain kit add all', add.status === 0 && existsSync(join(dot, 'skills', 'brain-recall', 'SKILL.md')) && existsSync(join(dot, 'skills', 'codify-correction', 'SKILL.md')) && existsSync(join(dot, 'skills', 'create-verification', 'SKILL.md')) && existsSync(join(dot, 'skills', 'prune-instructions', 'SKILL.md')) && existsSync(join(dot, 'skills', 'evidence-packet', 'SKILL.md')) && existsSync(join(dot, 'agents', 'code-reviewer.md')) && existsSync(join(dot, 'commands', 'recap.md')), add.stderr.trim());
-  ok('brain kit add lần 2 → giống hệt', !kit('add', 'all').stdout.includes('đã thêm'));
-  appendFileSync(join(dot, 'commands', 'recap.md'), '\nmine\n');
-  const rm = kit('remove', 'all');
-  ok('brain kit remove giữ file đã sửa', rm.status === 0 && existsSync(join(dot, 'commands', 'recap.md')) && !existsSync(join(dot, 'agents', 'code-reviewer.md')));
-  ok('brain kit tên lạ → exit 1', kit('add', 'khong-co').status === 1);
-  const agyAdd = kit('add', 'all', '--antigravity');
-  ok('brain kit --antigravity chỉ cài skill vào .agents/skills', agyAdd.status === 0
-    && existsSync(join(tmp, '.agents', 'skills', 'brain-recall', 'SKILL.md'))
-    && !existsSync(join(tmp, '.agents', 'agents')) && !existsSync(join(tmp, '.agents', 'commands')), agyAdd.stderr.trim());
   rmSync(tmp, { recursive: true, force: true });
 }
 

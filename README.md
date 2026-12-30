@@ -124,33 +124,9 @@ brain autostart on|off     start in the background at Windows logon
 brain ingest [--full]      read new transcripts (--full: re-read everything)
 brain summarize "<proj>"   AI summary for one project
 brain version              installed version
-brain kit                  list the starter kit (sample skills / agents / slash commands)
-brain kit add <name…|all>  copy them into ./.claude  (--dir <project>, --user = ~/.claude, --antigravity = .agents/ or ~/.gemini/config, --force, --dry-run)
-brain kit remove <name…>   remove them again (only unmodified copies unless --force)
 ```
 
 **Search** (search box on the dashboard): SQLite FTS5 over session titles, prompts, knowledge, AI summaries and skill/agent/command descriptions. Accent-insensitive ("quyet dinh" matches "quyết định"), prefix matching, ranked by relevance.
-
-### Starter kit (`brain kit`)
-
-Sample skills, subagents and slash commands you can copy into any project's `.claude/` (or `~/.claude` with `--user`). Run `brain kit add …` from the project folder; existing or locally modified files are never overwritten without `--force`, and `remove` only deletes unmodified copies. The 🧩 Skills tab shows where each item is already installed.
-
-| Kind | Name | What it does |
-| --- | --- | --- |
-| skill | `brain-recall` | pulls prior context for the current project from Personal Brain (MCP) before non-trivial work |
-| skill | `bugfix-flow` | reproduce → isolate → fix root cause → regression check → honest report |
-| skill | `verify-before-done` | sizes the risk (low/medium/high), runs the project's own lint/test/build, checks the change in the running app, reviews the diff, reports an evidence level; high-risk changes get an independent review |
-| skill | `create-verification` | writes `.claude/verification.md`: how to start and drive the app, logs, test data, and a feature map of UI paths |
-| skill | `prune-instructions` | trims CLAUDE.md/AGENTS.md, skills and memory under a size budget: drops what the model can infer, duplicates, stale references and rules a check already enforces (uses the brain to see which rules were really needed) |
-| skill | `evidence-packet` | collects what changed, why (from the session and the brain), how it was verified and the risks, then writes the PR description or handoff note with every claim tied to that evidence |
-| skill | `codify-correction` | turns a correction you gave the agent (also repeated ones found in the brain) into a type, lint rule, test or CI check instead of another CLAUDE.md line |
-| agent | `code-reviewer` | read-only review of uncommitted changes (sonnet) |
-| agent | `test-runner` | runs checks, returns a compact pass/fail summary (haiku) |
-| agent | `brain-researcher` | searches your history via the MCP tools, returns a dated brief (haiku) |
-| command | `/brain [topic]` | brief on the current project: current work, decisions, open items, recent sessions |
-| command | `/recap [file]` | session recap for handoff (goal, done, decisions, verified, next) |
-| command | `/check [scope]` | run the project's checks and summarize |
-| command | `/commit-msg` | draft a commit message from the staged diff (does not commit) |
 
 ### Ask the brain from Claude Code (MCP)
 
@@ -277,10 +253,10 @@ src/
   mcp.mjs              read-only MCP server (stdio) for Claude Code (entry point)
   service.mjs          brain start|stop|restart|status|autostart  (entry point)
   hook-sessionend.mjs  SessionEnd hook → background ingest        (entry point)
-  kit.mjs, kit/        starter kit: brain kit list|add|remove + its sample files
   core/
     lib.mjs            config, DB schema, secret redaction, project naming
     secrets.mjs        API key storage (DPAPI on Windows)
+    skill-files.mjs    install / remove a skill folder (Skills tab)
   ingest/
     ingest.mjs         transcripts + memory files → brain.db
     copilot.mjs        GitHub Copilot sources: Copilot CLI events.jsonl, VS Code chatSessions (.json / .jsonl mutation log)

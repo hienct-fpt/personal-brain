@@ -1,6 +1,6 @@
 # Personal Brain — implementation plan (self-built version)
 
-> Created: 2026-11-09 · Status: **v0.11.0 — v1 working + 🧰 starter kit with verification skills (risk-tiered verify-before-done, create-verification, codify-correction, prune-instructions, evidence-packet) + 📏 AI usage effectiveness (code lines per session, $ and hours per 1,000 code lines, rework, norm coloring) + 🌐 UI languages vi/en/ja + 🩺 skill health (dead skills, context cost, lint, new-skill candidates, AI-drafted skills, restorable removal) + 💡 optimization tips + background mode (`brain start`) + MCP server for Claude Code + FTS5 search + GitHub Copilot (CLI + VS Code Chat) + Google Antigravity + Claude Desktop Cowork + token-efficient MCP (brief results, brain_get)** (local dashboard reading Claude Code, Cowork, Copilot and Antigravity history)
+> Created: 2026-11-09 · Status: **v0.11.0 — v1 working + 📏 AI usage effectiveness (code lines per session, $ and hours per 1,000 code lines, rework, norm coloring) + 🌐 UI languages vi/en/ja + 🩺 skill health (dead skills, context cost, lint, new-skill candidates, AI-drafted skills, restorable removal) + 💡 optimization tips + background mode (`brain start`) + MCP server for Claude Code + FTS5 search + GitHub Copilot (CLI + VS Code Chat) + Google Antigravity + Claude Desktop Cowork + token-efficient MCP (brief results, brain_get)** (local dashboard reading Claude Code, Cowork, Copilot and Antigravity history)
 
 ## 1. Goals
 
@@ -146,6 +146,7 @@ Launched by Claude Code per session (`claude mcp add --scope user`). The default
 ├─ core/
 │  ├─ lib.mjs           # paths, config, DB schema + migrations, secret redaction, project names
 │  ├─ secrets.mjs       # per-provider API key storage, encrypted with Windows DPAPI
+│  ├─ skill-files.mjs   # install / remove a skill folder (Skills tab)
 │  ├─ i18n.mjs          # UI language: tr(), getLang/setLang, dictFor
 │  └─ dict-en.mjs, dict-ja.mjs, dict.mjs   # translations (Vietnamese source text → en / ja)
 ├─ ingest/
@@ -164,8 +165,6 @@ Launched by Claude Code per session (`claude mcp add --scope user`). The default
 │  ├─ draft-skill.mjs   # draft a SKILL.md from repeated prompts with the selected provider
 │  └─ providers.mjs     # Anthropic (SDK), OpenAI, Gemini, Azure OpenAI, OpenAI-compatible (fetch)
 ├─ server.mjs           # HTTP server + JSON API
-├─ kit.mjs              # brain kit list|add|remove: copy the starter kit into <project>/.claude or ~/.claude
-├─ kit/                 # starter kit: skills/ (brain-recall, bugfix-flow, verify-before-done, create-verification, codify-correction, prune-instructions, evidence-packet), agents/ (code-reviewer, test-runner, brain-researcher), commands/ (brain, recap, check, commit-msg)
 ├─ mcp.mjs              # read-only stdio MCP server for Claude Code (registered with claude mcp add)
 ├─ service.mjs          # brain start|stop|restart|status|autostart (background, HKCU Run)
 ├─ hook-sessionend.mjs  # SessionEnd hook: start ingest in the background and exit immediately
@@ -242,7 +241,6 @@ The number of "Ưu tiên cao" (high priority) tips is shown as a badge on the ta
 - Tiles: used / on disk per kind, plus built-ins (usage with no file: `/clear`, `general-purpose`, `Explore`…).
 - Table: content summary (description + outline + model/tools), where copies live, calls, sessions, last use, top projects. Filters: kind, "used only", text. Clicking a name shows the full file.
 - The project detail page lists the skills/agents/commands used in that project and those in its `.claude/`.
-- "📦 Bộ mẫu" (starter kit) card (`GET /api/kit`): every kit item, where it is already installed, and the `brain kit add <name>` command to copy. Installing the kit is CLI-only.
 - **"🩺 Skill health" card** (`GET /api/skills?days=` → `skillHealth` + `skillCandidates` in `src/query/skills.mjs`), on top of the tab:
   - Per installed skill: verdict `dead` (used before, not in the window) / `unused` (never used) / `fix` (lint issues) / `ok`; calls; context cost = `(name + description) / 4` tokens × sessions that can see it (project-scoped skills count only their project's sessions; `disable-model-invocation: true` = 0). "Wasted" = context cost of dead/unused skills.
   - Lint: no / too short (< 40) / too long (> 600 chars) description, description without a "use when…" trigger, SKILL.md > 20 KB, near-identical descriptions between two skills (Jaccard ≥ 0.5).
@@ -252,7 +250,7 @@ The number of "Ưu tiên cao" (high priority) tips is shown as a badge on the ta
 
 **"⚙ Cài đặt" (Settings):** register/verify/delete API keys; choose model and effort.
 
-**Language (vi / en / ja):** a select in the header → `POST /api/settings { uiLang }` → saved as `config.uiLang`, also sets the AI summary language (`ai.language`) and the in-memory language of `src/core/i18n.mjs`; the page reloads. `GET /` injects `const LANG` and `const I18N` (the dictionary for that language, `{}` for vi) into `index.html`. Source text is Vietnamese and is its own key: `t('…')` in the page script, `tr('… {n}', { n })` on the server (tips, API errors, skill-health issues, provider errors); entries live in `src/core/dict-en.mjs` / `dict-ja.mjs`. `npm run check` fails on a missing / stale / placeholder-mismatched entry; `smoke.mjs` renders every page in all three languages against a fake DOM and fails if a string is missing. Not translated: CLI output (`brain kit`…), server log lines, MCP tool descriptions, and the system prompts sent to the AI (their output language comes from `ai.language`).
+**Language (vi / en / ja):** a select in the header → `POST /api/settings { uiLang }` → saved as `config.uiLang`, also sets the AI summary language (`ai.language`) and the in-memory language of `src/core/i18n.mjs`; the page reloads. `GET /` injects `const LANG` and `const I18N` (the dictionary for that language, `{}` for vi) into `index.html`. Source text is Vietnamese and is its own key: `t('…')` in the page script, `tr('… {n}', { n })` on the server (tips, API errors, skill-health issues, provider errors); entries live in `src/core/dict-en.mjs` / `dict-ja.mjs`. `npm run check` fails on a missing / stale / placeholder-mismatched entry; `smoke.mjs` renders every page in all three languages against a fake DOM and fails if a string is missing. Not translated: CLI output, server log lines, MCP tool descriptions, and the system prompts sent to the AI (their output language comes from `ai.language`).
 
 **Search:** FTS5 over session titles, prompts, knowledge, AI summaries and skill/agent/command descriptions. Accent-insensitive, prefix matching. If no result matches every word, falls back to matching any word. Ranking = bm25 × recency boost: up to 1.5× for an item from today, the boost halving every 60 days (`RECENCY_*` in `src/query/query.mjs`; items without a timestamp get none). `search()` takes an optional `since`/`until` window; the MCP `brain_search` exposes it as `since`/`until` (`YYYY-MM-DD`, local day, inclusive) or `days` — time-scoped retrieval is one of the hardest abilities in LongMemEval (ICLR 2025).
 

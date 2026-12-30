@@ -73,28 +73,7 @@ The search box uses SQLite FTS5 and is accent-insensitive.
 
 Run `brain summarize "<project>"` or use the Settings tab. `brain_project` gives its richest answer once a project has a summary. Summaries send session titles, prompts and project memory to the provider you choose; add sensitive projects to `exclude` in `config.json` to keep them out.
 
-## 5. Starter kit
-
-Run from a project folder:
-
-```sh
-brain kit                  # list
-brain kit add all          # copy into ./.claude  (--user = ~/.claude)
-brain kit remove <name>    # remove unmodified copies
-```
-
-| Kind | Name | What it does |
-| --- | --- | --- |
-| skill | `brain-recall` | pulls prior project context from the brain before non-trivial work |
-| skill | `bugfix-flow`, `verify-before-done` | bug-fix process, and checks before declaring done |
-| skill | `create-verification` | writes the project's runtime verification recipe (`.claude/verification.md`) |
-| skill | `codify-correction` | turns agent corrections into deterministic checks instead of more prose |
-| skill | `prune-instructions` | trims instruction files, skills and memory under a budget (removes inferable, duplicate, stale and already-enforced lines) |
-| skill | `evidence-packet` | writes a PR description / handoff note from collected evidence, each claim tied to its source |
-| agent | `brain-researcher`, `code-reviewer`, `test-runner` | history lookup, diff review, compact test runs |
-| command | `/brain`, `/recap`, `/check`, `/commit-msg` | project brief, handoff recap, run checks, draft commit message |
-
-## 6. Configuration
+## 5. Configuration
 
 `config.json` in the install dir:
 
@@ -103,7 +82,7 @@ brain kit remove <name>    # remove unmodified copies
 - `exclude`: project-name prefixes that are never recorded or sent to an AI.
 - `port`, `refreshMinutes`: server port and transcript re-read interval.
 
-## 7. Troubleshooting
+## 6. Troubleshooting
 
 - Empty dashboard: run `brain ingest --full`.
 - Claude does not see the brain tools: check `/mcp`, then quit Desktop completely (tray icon -> Quit) and reopen it.
