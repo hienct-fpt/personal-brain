@@ -72,6 +72,20 @@ svg .lbl { fill: var(--text-primary); }
 .pitem .m { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
 .pitem .last { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .badge { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 10px; background: var(--surface-2); color: var(--text-secondary); margin-left: 4px; }
+.tools { overflow-x: auto; }
+.trow { display: grid; grid-template-columns: 170px minmax(80px, 1fr) 70px 70px 150px 100px; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--grid); min-width: 640px; font-size: 13px; }
+.trow.head { color: var(--text-secondary); font-weight: 600; font-size: 12px; }
+.trow .n { text-align: right; font-variant-numeric: tabular-nums; }
+.trow.idle { color: var(--text-muted); }
+.trow.sub { font-size: 12px; color: var(--text-secondary); }
+.trow.sub > :first-child { padding-left: 16px; }
+.trow .bar { height: 12px; border-radius: 0 4px 4px 0; background: var(--seq); }
+.trow.sub .bar { height: 8px; opacity: .6; }
+.tools details, .tools summary { border: 0; padding: 0; margin: 0; }
+.tools summary { list-style: none; cursor: pointer; font-weight: inherit; }
+.tools summary::-webkit-details-marker { display: none; }
+.tools summary .trow > :first-child::after { content: ' ▸'; color: var(--text-muted); }
+.tools details[open] summary .trow > :first-child::after { content: ' ▾'; }
 .badge.ai { background: var(--accent); color: #fff; }
 .sum h3 { font-size: 13px; margin: 14px 0 6px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .03em; }
 .sum ul { margin: 0; padding-left: 20px; }
@@ -102,6 +116,8 @@ a { color: var(--link); }
 .pcard:hover { border-color: var(--accent); box-shadow: 0 2px 12px rgba(0,0,0,.08); }
 .pcard .top { display: flex; gap: 8px; align-items: center; }
 .pcard .name { font-weight: 700; font-size: 15px; word-break: break-all; }
+.ptools { display: flex; flex-wrap: wrap; gap: 4px; }
+.ptools .badge { margin-left: 0; }
 .pcard .hl { color: var(--text-secondary); font-size: 13px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .pcard .now { font-size: 12.5px; background: var(--surface-2); border-radius: 6px; padding: 6px 8px; line-height: 1.4; }
 .pcard .now b { color: var(--text-secondary); font-weight: 600; }
@@ -202,6 +218,23 @@ const shortModel = (m) => m.replace(/^claude-/, '').replace(/^copilot\/(claude-)
 // Session source (NULL = Claude Code) → small badge
 const SOURCES = { claude: 'Claude Code', cowork: 'Cowork', 'copilot-cli': 'Copilot CLI', 'copilot-vscode': 'Copilot VS Code', antigravity: 'Antigravity', 'antigravity-ide': 'Antigravity IDE', 'antigravity-cli': 'Antigravity CLI', kiro: 'Kiro' };
 const srcBadge = (s) => (s.source ? ` <span class="badge" title="${t('Nguồn:')} ${SOURCES[s.source] ?? esc(s.source)}">${SOURCES[s.source] ?? esc(s.source)}</span>` : '');
+
+// AI tool = product; one tool can have several sources (CLI, IDE, …)
+const TOOLS = { claude: 'Claude Code', cowork: 'Claude Cowork', copilot: 'GitHub Copilot', antigravity: 'Antigravity', kiro: 'Kiro' };
+const toolOf = (source) => Object.keys(TOOLS).find((k) => source === k || source.startsWith(k + '-')) ?? source;
+function groupTools(rows) {
+  const out = new Map();
+  for (const r of rows) {
+    const id = toolOf(r.source), g = out.get(id) ?? { id, label: TOOLS[id] ?? id, sessions: 0, prompts: 0, cost: 0, credits: 0, est: 0, last_used: 0, parts: [] };
+    for (const k of ['sessions', 'prompts', 'cost', 'credits', 'est']) g[k] += r[k] ?? 0;
+    g.last_used = Math.max(g.last_used, r.last_used ?? 0);
+    g.parts.push(r); out.set(id, g);
+  }
+  return [...out.values()];
+}
+// Badges "which AI tools were used here", most prompts first. rows: [{source, sessions, prompts}]
+const toolBadges = (rows) => groupTools(rows).sort((a, b) => b.prompts - a.prompts || b.sessions - a.sessions)
+  .map((g) => `<span class="badge" title="${esc(`${g.label}: ${g.prompts} prompt · ${g.sessions} session`)}">${esc(g.label)}</span>`).join('');
 
 // Model → color: one hue per family (Opus, Sonnet, …), one shade per version — a version bump stays in the family's hue.
 // Newest version = strongest shade, older ones fade toward the background. Based on the server's all-time list
@@ -329,6 +362,24 @@ function efficiencyCard(E) {
   </div>`;
 }
 
+// AI tools card: one row per tool (expand for its CLI / IDE / … split), bar + order by the chosen metric.
+let toolMetric = 'prompts';
+function drawTools(el, rows) {
+  const by = (a, b) => b[toolMetric] - a[toolMetric] || b.last_used - a.last_used;
+  const list = groupTools(rows).sort(by), max = Math.max(...list.map((g) => g[toolMetric]), 1e-9);
+  const row = (g, label, cls = '') => `<div class="trow ${cls} ${g.sessions ? '' : 'idle'}"><div>${esc(label)}</div>
+    <div>${g[toolMetric] > 0 ? `<div class="bar" style="width:${Math.max(0.5, (g[toolMetric] / max) * 100)}%"></div>` : ''}</div>
+    <div class="n">${g.sessions ? g.prompts.toLocaleString('en-US') : '—'}</div><div class="n">${g.sessions ? g.sessions.toLocaleString('en-US') : '—'}</div>
+    <div class="n">${g.sessions ? usd(g.cost) : '—'}${g.est ? t(' <span class="badge" title="Một phần hoặc toàn bộ là ước tính">ước</span>') : ''}${g.credits ? `<br><span class="muted">${g.credits.toFixed(2)} credits</span>` : ''}</div>
+    <div class="n">${ago(g.last_used)}</div></div>`;
+  el.innerHTML = `<div class="filters">${[['prompts', 'Prompt'], ['sessions', 'Session'], ['cost', t('Chi phí')]].map(([k, l]) => `<button data-metric="${k}" aria-pressed="${k === toolMetric}" class="${k === toolMetric ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="tools"><div class="trow head"><div>AI tool</div><div></div><div class="n">Prompt</div><div class="n">Session</div><div class="n">${t('Chi phí')}</div><div class="n">${t('Dùng lần cuối')}</div></div>
+    ${list.map((g) => (g.parts.length > 1
+      ? `<details><summary>${row(g, g.label)}</summary>${[...g.parts].sort(by).map((p) => row(p, SOURCES[p.source] ?? p.source, 'sub')).join('')}</details>`
+      : row(g, g.label))).join('')}</div>`;
+  el.querySelectorAll('[data-metric]').forEach((b) => b.onclick = () => { toolMetric = b.dataset.metric; drawTools(el, rows); });
+}
+
 async function renderUsage() {
   const app = $('#app');
   const u = await api(`/api/usage?days=${usageDays}`);
@@ -357,6 +408,7 @@ async function renderUsage() {
     <div class="tile"><div class="k">${t('Code thay đổi')}</div><div class="v">+${num(S.added)}</div><div class="s">−${num(S.removed)} ${t('dòng (theo cost-state)')}</div></div>
     <div class="tile"><div class="k">${t('Tool lỗi')}</div><div class="v">${num(S.tool_errors)}</div><div class="s">${num(S.subagents)} ${t('subagent đã chạy')}</div></div>
   </div>
+  ${u.tools.length ? `<div class="card"><h2>${t('AI tool đã dùng')} <small>${t('mỗi tool tính tiền một kiểu, nên so theo prompt sẽ công bằng hơn chi phí')}</small></h2><div id="c-tools"></div></div>` : ''}
   ${efficiencyCard(u.efficiency)}
   <div class="card"><h2>${t('Chi phí theo ngày')} <small>${t('chia theo model')}</small></h2>${legend(keys)}<div id="c-daily"></div></div>
   <div class="row">
@@ -378,10 +430,11 @@ async function renderUsage() {
     </table></div>
   </div>
   <div class="note">${t('Nguồn: transcript Claude Code (')}<code>~/.claude/projects</code>${t(') — chi phí lấy từ')} <code>cost-state</code> ${t('do Claude Code tự tính theo giá API list (không phải hoá đơn thực nếu dùng gói subscription).')}
-  ${u.bySource.some((x) => x.source !== 'claude') ? `${t('GitHub Copilot (CLI + VS Code Chat): chi phí = AI credits × $0.01 (chat VS Code cũ không ghi credits nên tính $0). Antigravity: ước tính từ token theo bảng giá API (modelPrices), transcript không ghi cache write. Theo nguồn:')} ${u.bySource.map((x) => `${SOURCES[x.source] ?? esc(x.source)} ${x.sessions} ${t('session ·')} ${x.credits ? `${x.credits.toFixed(2)} credits ≈ ` : ''}${usd(x.cost)}`).join(' · ')}.` : ''} ${u.bySource.some((x) => x.source === 'kiro') ? `${t('Kiro chỉ ghi credit, không ghi token (token hiển thị 0); chi phí = credit × đơn giá kiroUsdPerCredit:')} $${esc(u.kiroUsdPerCredit)}.` : ''} ${S.est ? `${S.est} ${t('session thiếu cost-state được ước tính từ token.')}` : ''}
+  ${u.bySource.some((x) => x.source !== 'claude') ? `${t('GitHub Copilot (CLI + VS Code Chat): chi phí = AI credits × $0.01 (chat VS Code cũ không ghi credits nên tính $0). Antigravity: ước tính từ token theo bảng giá API (modelPrices), transcript không ghi cache write.')}` : ''} ${u.bySource.some((x) => x.source === 'kiro') ? `${t('Kiro chỉ ghi credit, không ghi token (token hiển thị 0); chi phí = credit × đơn giá kiroUsdPerCredit:')} $${esc(u.kiroUsdPerCredit)}.` : ''} ${S.est ? `${S.est} ${t('session thiếu cost-state được ước tính từ token.')}` : ''}
   ${t('Chi phí theo ngày = chi phí session chia theo token của từng lượt gọi.')}</div>`;
 
   app.querySelectorAll('[data-days]').forEach((b) => b.onclick = () => { usageDays = Number(b.dataset.days); renderUsage(); });
+  if (u.tools.length) drawTools($('#c-tools'), u.tools);
   stackedBars($('#c-daily'), days, keys);
   hBars($('#c-proj'), u.byProject.slice(0, 12).map((p) => ({ label: p.project, value: p.cost, href: `#/projects/${encodeURIComponent(p.project)}`,
     tip: `<div><span>Session</span><span>${p.sessions}</span></div><div><span>Token</span><span>${num(p.tokens)}</span></div>` })));
@@ -535,6 +588,7 @@ function cardHtml(p) {
   return `<a class="pcard" href="${plink(p.project)}">
     <div class="top">${p.group ? `<span class="grp">${esc(p.group)}</span>` : ''}<div class="grow"></div>${pill(p.status)}</div>
     <div class="name">${esc(leaf(p.project))}</div>
+    ${p.tools.length ? `<div class="ptools">${toolBadges(p.tools)}</div>` : ''}
     <div class="hl">${esc(desc)}</div>
     ${p.current.length ? `<div class="now"><b>${t('Đang làm:')}</b> ${esc(p.current[0])}</div>` : ''}
     <div class="foot">
@@ -603,6 +657,7 @@ async function renderProjectDetail(name) {
       <div style="flex:1;min-width:260px">
         <div style="display:flex;gap:8px;align-items:center">${d.group ? `<span class="grp">${esc(d.group)}</span>` : ''}${pill(st)}</div>
         <h2>${esc(leaf(name))}</h2>
+        ${d.sessions.length ? `<div class="ptools">${toolBadges(d.sessions.map((x) => ({ source: x.source ?? 'claude', sessions: 1, prompts: x.n_prompts ?? 0 })))}</div>` : ''}
         <div class="muted">${d.first_active ? `${day(d.first_active)} → ${day(d.last_active)} · ` : ''}${t('hoạt động gần nhất')} ${ago(d.last_active)}</div>
       </div>
       ${!canSummarize ? '' : !appState.hasKey

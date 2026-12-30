@@ -69,7 +69,14 @@ ok('GET /api/insights', ins.status === 200 && Array.isArray(ins.body?.tips) && i
 const insAll = await getJson('/api/insights?days=0');
 ok('GET /api/insights?days=0', insAll.status === 200 && Array.isArray(insAll.body?.tips));
 
+{
+  const T = usage.body?.tools ?? [], sum = (k) => T.reduce((a, x) => a + x[k], 0), S = usage.body?.sessions;
+  ok('GET /api/usage: tools cộng lại khớp tổng session/prompt, có lần dùng cuối', T.length > 0 && sum('sessions') === S.n && sum('prompts') === S.prompts
+    && T.every((x) => x.source && x.last_used > 0), T.map((x) => `${x.source}:${x.prompts}`).join(','));
+}
 const projects = await getJson('/api/projects');
+ok('GET /api/projects: tools theo project khớp số session/prompt', projects.body?.every((p) => Array.isArray(p.tools)
+  && p.tools.reduce((a, x) => a + x.sessions, 0) === p.sessions && p.tools.reduce((a, x) => a + x.prompts, 0) === p.prompts));
 ok('GET /api/projects', projects.status === 200 && Array.isArray(projects.body), `${projects.body?.length ?? 0} project`);
 
 const name = projects.body?.[0]?.project;

@@ -43,7 +43,7 @@ export const EN = {
   "Nguồn: transcript Claude Code (": "Source: Claude Code transcripts (",
   ") — chi phí lấy từ": ") — cost comes from",
   "do Claude Code tự tính theo giá API list (không phải hoá đơn thực nếu dùng gói subscription).": "computed by Claude Code at API list prices (not a real invoice if you are on a subscription plan).",
-  "GitHub Copilot (CLI + VS Code Chat): chi phí = AI credits × $0.01 (chat VS Code cũ không ghi credits nên tính $0). Antigravity: ước tính từ token theo bảng giá API (modelPrices), transcript không ghi cache write. Theo nguồn:": "GitHub Copilot (CLI + VS Code Chat): cost = AI credits × $0.01 (older VS Code chats do not record credits so they count as $0). Antigravity: estimated from tokens using API list prices (modelPrices); transcripts do not record cache writes. By source:",
+  "GitHub Copilot (CLI + VS Code Chat): chi phí = AI credits × $0.01 (chat VS Code cũ không ghi credits nên tính $0). Antigravity: ước tính từ token theo bảng giá API (modelPrices), transcript không ghi cache write.": "GitHub Copilot (CLI + VS Code Chat): cost = AI credits × $0.01 (older VS Code chats do not record credits so they count as $0). Antigravity: estimated from tokens using API list prices (modelPrices); transcripts do not record cache writes.",
   "session ·": "sessions ·",
   "session thiếu cost-state được ước tính từ token.": "sessions without cost-state were estimated from tokens.",
   "Chi phí theo ngày = chi phí session chia theo token của từng lượt gọi.": "Cost by day = session cost split by the tokens of each call.",
@@ -370,4 +370,8 @@ export const EN = {
   "Làm lại (rework)": "Rework",
   "Tool lỗi / lượt": "Tool errors / turn",
   "lỗi": "errors",
+  "AI tool đã dùng": "AI tools used",
+  "mỗi tool tính tiền một kiểu, nên so theo prompt sẽ công bằng hơn chi phí": "each tool bills differently, so prompts compare more fairly than cost",
+  "Dùng lần cuối": "Last used",
+  " <span class=\"badge\" title=\"Một phần hoặc toàn bộ là ước tính\">ước</span>": " <span class=\"badge\" title=\"Partly or fully estimated\">est.</span>",
 };

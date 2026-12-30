@@ -43,7 +43,7 @@ export const JA = {
   "Nguồn: transcript Claude Code (": "ソース: Claude Code のトランスクリプト（",
   ") — chi phí lấy từ": "）— コストは次から取得:",
   "do Claude Code tự tính theo giá API list (không phải hoá đơn thực nếu dùng gói subscription).": "Claude Code がAPI定価で計算した値です（サブスクリプションの場合、実際の請求額ではありません）。",
-  "GitHub Copilot (CLI + VS Code Chat): chi phí = AI credits × $0.01 (chat VS Code cũ không ghi credits nên tính $0). Antigravity: ước tính từ token theo bảng giá API (modelPrices), transcript không ghi cache write. Theo nguồn:": "GitHub Copilot（CLI + VS Code Chat）: コスト = AIクレジット × $0.01（古いVS Codeチャットはクレジット記録がないため $0）。Antigravity: API定価表（modelPrices）に基づきトークンから推定（トランスクリプトにキャッシュ書込は記録されません）。ソース別:",
+  "GitHub Copilot (CLI + VS Code Chat): chi phí = AI credits × $0.01 (chat VS Code cũ không ghi credits nên tính $0). Antigravity: ước tính từ token theo bảng giá API (modelPrices), transcript không ghi cache write.": "GitHub Copilot（CLI + VS Code Chat）: コスト = AIクレジット × $0.01（古いVS Codeチャットはクレジット記録がないため $0）。Antigravity: API定価表（modelPrices）に基づきトークンから推定（トランスクリプトにキャッシュ書込は記録されません）。",
   "session ·": "セッション ·",
   "session thiếu cost-state được ước tính từ token.": "セッションは cost-state が無いためトークンから推定しました。",
   "Chi phí theo ngày = chi phí session chia theo token của từng lượt gọi.": "日別コスト = セッションのコストを各呼び出しのトークン比で配分したものです。",
@@ -370,4 +370,8 @@ export const JA = {
   "Làm lại (rework)": "手戻り",
   "Tool lỗi / lượt": "ツールエラー / ターン",
   "lỗi": "エラー",
+  "AI tool đã dùng": "使用したAIツール",
+  "mỗi tool tính tiền một kiểu, nên so theo prompt sẽ công bằng hơn chi phí": "ツールごとに課金方式が異なるため、コストよりプロンプト数での比較が公平です",
+  "Dùng lần cuối": "最終使用",
+  " <span class=\"badge\" title=\"Một phần hoặc toàn bộ là ước tính\">ước</span>": " <span class=\"badge\" title=\"一部または全部が推定\">推定</span>",
 };
