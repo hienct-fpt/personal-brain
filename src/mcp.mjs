@@ -50,7 +50,7 @@ const MAX_CHARS = { type: 'integer', description: `Output cap, chars (default ${
 const TOOLS = [
   {
     name: 'brain_search',
-    description: "Search the user's past AI work (Claude Code, Cowork, Copilot, Antigravity): session titles, prompts, memory/knowledge, per-project AI summaries, installed skills/agents/commands. "
+    description: "Search the user's past AI work (Claude Code, Cowork, Copilot, Antigravity, Kiro): session titles, prompts, memory/knowledge, per-project AI summaries, installed skills/agents/commands. "
       + 'Use for "last time…", "did I ever…", "what did we decide about…". Accent-insensitive, prefix match, recent first. '
       + 'A time cue in the query ("tuần trước", "last month", "2026-10") sets the window unless since/until/days is given. '
       + 'brief (default): one line per hit with an id — expand with brain_get(id); full: longer excerpts + neighbouring prompts.',
@@ -240,7 +240,7 @@ function brainRecent({ days = 7, project } = {}) {
 
 // Non-Claude sessions are tagged so the agent knows which tool they came from
 const VIA = { cowork: ', Cowork', 'copilot-cli': ', Copilot CLI', 'copilot-vscode': ', Copilot VS Code',
-  antigravity: ', Antigravity', 'antigravity-ide': ', Antigravity IDE', 'antigravity-cli': ', Antigravity CLI' };
+  antigravity: ', Antigravity', 'antigravity-ide': ', Antigravity IDE', 'antigravity-cli': ', Antigravity CLI', kiro: ', Kiro' };
 function via(s) { return VIA[s.source] ?? ''; }
 
 const HANDLERS = { brain_search: brainSearch, brain_get: brainGet, brain_related: brainRelated, brain_project: brainProject,
@@ -254,7 +254,7 @@ function handle(msg) {
       protocolVersion: params?.protocolVersion ?? '2025-06-18',
       capabilities: { tools: {} },
       serverInfo: { name: 'personal-brain', version: VERSION },
-      instructions: "Personal memory of the user's past AI sessions (Claude Code, Cowork, Copilot, Antigravity): prompts, memories, per-project AI summaries. "
+      instructions: "Personal memory of the user's past AI sessions (Claude Code, Cowork, Copilot, Antigravity, Kiro): prompts, memories, per-project AI summaries. "
         + 'Use it when the user refers to earlier work or you need past context/decisions. Results are brief with ids — expand only what you need via brain_get. '
         + 'brain_profile = user preferences across projects. Read-only.',
     };

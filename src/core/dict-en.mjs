@@ -37,6 +37,8 @@ export const EN = {
   "lượt": "calls",
   "Session tốn nhiều nhất": "Most expensive sessions",
   "Ngày": "Date",
+  " <span class=\"badge\" title=\"Ước tính từ credit Kiro\">ước</span>": " <span class=\"badge\" title=\"Estimated from Kiro credits\">est.</span>",
+  "Kiro chỉ ghi credit, không ghi token (token hiển thị 0); chi phí = credit × đơn giá kiroUsdPerCredit:": "Kiro records credits only, no tokens (tokens show as 0); cost = credits × the kiroUsdPerCredit price:",
   " <span class=\"badge\" title=\"Ước tính từ token\">ước</span>": " <span class=\"badge\" title=\"Estimated from tokens\">est.</span>",
   "Nguồn: transcript Claude Code (": "Source: Claude Code transcripts (",
   ") — chi phí lấy từ": ") — cost comes from",

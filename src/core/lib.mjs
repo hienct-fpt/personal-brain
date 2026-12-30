@@ -17,6 +17,8 @@ const DEFAULTS = {
   copilotDir: '~/.copilot',     // GitHub Copilot CLI; null = don't read
   vscodeUserDirs: null,         // VS Code user dirs for Copilot Chat; null = auto-detect (stable + Insiders), [] = off
   antigravityDir: '~/.gemini',  // Google Antigravity (~/.gemini/{antigravity,antigravity-ide,antigravity-cli}); null = don't read
+  kiroDir: '~/.kiro',           // Kiro IDE sessions (~/.kiro/sessions); null = don't read
+  kiroUsdPerCredit: 0.04,       // Kiro records credits only; public add-on price = $0.04 / credit
   coworkDirs: null,             // Claude Desktop Cowork local-agent-mode-sessions dirs; null = auto-detect, [] = off
   projectDepth: { '*': 1 },
   aliases: [],
@@ -40,7 +42,7 @@ const DEFAULTS = {
   },
   refreshMinutes: 10,
 };
-const PATH_KEYS = ['workspaceRoot', 'claudeProjectsDir', 'copilotDir', 'antigravityDir'];
+const PATH_KEYS = ['workspaceRoot', 'claudeProjectsDir', 'copilotDir', 'antigravityDir', 'kiroDir'];
 export const expandHome = (p) => (typeof p === 'string' && /^~(?=$|[\\/])/.test(p) ? homedir() + p.slice(1) : p);
 
 // config.json (written by the installer from config.example.json) over built-in defaults; "~" expands to the user's home.
@@ -63,11 +65,11 @@ CREATE TABLE IF NOT EXISTS ingest_state (
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY, project TEXT NOT NULL, cwd TEXT, title TEXT,
   started_at INTEGER, ended_at INTEGER, n_prompts INTEGER, n_turns INTEGER,
-  cost_usd REAL, cost_source TEXT,            -- reported | estimated | none | copilot (AI credits) | antigravity
+  cost_usd REAL, cost_source TEXT,            -- reported | estimated | none | copilot (AI credits) | kiro (credits × kiroUsdPerCredit)
   lines_added INTEGER, lines_removed INTEGER,
   tools TEXT, files_edited TEXT,             -- JSON
   tool_errors INTEGER, subagents INTEGER,
-  source TEXT,                               -- claude (NULL) | cowork | copilot-cli | copilot-vscode | antigravity | antigravity-ide | antigravity-cli
+  source TEXT,                               -- claude (NULL) | cowork | copilot-cli | copilot-vscode | antigravity | antigravity-ide | antigravity-cli | kiro
   lines_code INTEGER, lines_doc INTEGER, lines_other INTEGER);  -- lines added by Edit/Write calls, by file type (NULL = not measured)
 CREATE INDEX IF NOT EXISTS ix_sessions_project ON sessions(project, started_at);
 
@@ -79,7 +81,8 @@ CREATE INDEX IF NOT EXISTS ix_prompts_project ON prompts(project, ts);
 CREATE TABLE IF NOT EXISTS usage (
   msg_id TEXT PRIMARY KEY, session_id TEXT, project TEXT, ts INTEGER, day TEXT, model TEXT,
   input INTEGER, output INTEGER, cache_read INTEGER, cache_write INTEGER,
-  units REAL, cost_usd REAL);
+  units REAL, cost_usd REAL,
+  credits REAL);                             -- Kiro credits (NULL = source does not bill in Kiro credits)
 CREATE INDEX IF NOT EXISTS ix_usage_day ON usage(day);
 CREATE INDEX IF NOT EXISTS ix_usage_session ON usage(session_id);
 
@@ -129,6 +132,8 @@ export function openDb() {
   if (!cols.has('subagents')) db.exec('ALTER TABLE sessions ADD COLUMN subagents INTEGER');
   if (!cols.has('source')) db.exec('ALTER TABLE sessions ADD COLUMN source TEXT');
   for (const c of ['lines_code', 'lines_doc', 'lines_other']) if (!cols.has(c)) db.exec(`ALTER TABLE sessions ADD COLUMN ${c} INTEGER`);
+  const ucols = new Set(db.prepare('PRAGMA table_info(usage)').all().map((c) => c.name));
+  if (!ucols.has('credits')) db.exec('ALTER TABLE usage ADD COLUMN credits REAL');
   // memory-file frontmatter type: user | feedback | project | reference (NULL = not declared)
   const kcols = new Set(db.prepare('PRAGMA table_info(knowledge)').all().map((c) => c.name));
   if (!kcols.has('type')) db.exec('ALTER TABLE knowledge ADD COLUMN type TEXT');

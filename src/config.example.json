@@ -29,6 +29,10 @@
   "_antigravity": "Google Antigravity: thư mục gốc ~/.gemini (đọc antigravity, antigravity-ide, antigravity-cli và skill). Đặt null để tắt.",
   "antigravityDir": "~/.gemini",
 
+  "_kiro": "Kiro IDE: kiroDir = thư mục ~/.kiro (đọc sessions; null = tắt). Kiro chỉ ghi credit, không ghi token: chi phí = credit × kiroUsdPerCredit (0.04 = giá mua thêm công khai; 0.02 = giá trong gói Pro…Power). Đổi giá thì lần ingest sau tự tính lại.",
+  "kiroDir": "~/.kiro",
+  "kiroUsdPerCredit": 0.04,
+
   "_cowork": "Claude Desktop Cowork: danh sách thư mục local-agent-mode-sessions (null = tự tìm, [] = tắt). Project = thư mục bạn chọn cho phiên Cowork.",
   "coworkDirs": null,
 

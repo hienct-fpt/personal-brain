@@ -37,6 +37,8 @@ export const JA = {
   "lượt": "回",
   "Session tốn nhiều nhất": "コストの高いセッション",
   "Ngày": "日付",
+  " <span class=\"badge\" title=\"Ước tính từ credit Kiro\">ước</span>": " <span class=\"badge\" title=\"Kiroクレジットからの推定\">推定</span>",
+  "Kiro chỉ ghi credit, không ghi token (token hiển thị 0); chi phí = credit × đơn giá kiroUsdPerCredit:": "Kiroはクレジットのみを記録し、トークンは記録しません（トークンは0と表示）。コスト = クレジット × 単価 kiroUsdPerCredit:",
   " <span class=\"badge\" title=\"Ước tính từ token\">ước</span>": " <span class=\"badge\" title=\"トークンからの推定\">推定</span>",
   "Nguồn: transcript Claude Code (": "ソース: Claude Code のトランスクリプト（",
   ") — chi phí lấy từ": "）— コストは次から取得:",
