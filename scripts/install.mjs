@@ -39,6 +39,8 @@ const step = (m) => console.log(`\n▶ ${m}`);
 const info = (m) => console.log(`  ${m}`);
 const fail = (m) => { console.error(`\n✗ ${m}`); process.exit(1); };
 const fwd = (p) => p.replace(/\\/g, '/');
+// Another app's JSON config: an empty file (some apps create one) counts as "no config yet"; invalid JSON still throws.
+const readConfig = (p) => { const t = readFileSync(p, 'utf8'); return t.trim() ? JSON.parse(t) : {}; };
 
 // ---------- 1. prerequisites ----------
 step('Kiểm tra môi trường');
@@ -97,7 +99,7 @@ if (!flag('--no-hook') || RETENTION > 0) {
   step('Claude Code settings (~/.claude/settings.json)');
   let s = {};
   if (existsSync(settingsPath)) {
-    try { s = JSON.parse(readFileSync(settingsPath, 'utf8')); }
+    try { s = readConfig(settingsPath); }
     catch (e) { fail(`Không đọc được ${settingsPath} (JSON lỗi?): ${e.message}`); }
   }
   const before = JSON.stringify(s);
@@ -156,7 +158,7 @@ if (!flag('--no-mcp') && !flag('--no-copilot')) {
     if (!existsSync(dirname(t.file))) continue; // Copilot CLI / this VS Code edition is not installed
     let cfg = {};
     if (existsSync(t.file)) {
-      try { cfg = JSON.parse(readFileSync(t.file, 'utf8')); }
+      try { cfg = readConfig(t.file); }
       catch { info(`⚠ ${t.file} có comment hoặc JSON lỗi — bỏ qua. Thêm tay vào "${t.key}": "personal-brain": ${JSON.stringify(t.entry)}`); continue; }
     }
     if (JSON.stringify(cfg[t.key]?.['personal-brain']) === JSON.stringify(t.entry)) { info(`${t.file}: đã có (giữ nguyên)`); continue; }
@@ -179,7 +181,7 @@ if (!flag('--no-mcp') && !flag('--no-antigravity')) {
     const entry = { command: process.execPath, args: ['--no-warnings', join(DIR, 'mcp.mjs')] };
     let cfg = {}, ok = true;
     if (existsSync(file)) {
-      try { cfg = JSON.parse(readFileSync(file, 'utf8')); }
+      try { cfg = readConfig(file); }
       catch { ok = false; info(`⚠ ${file} có comment hoặc JSON lỗi — bỏ qua. Thêm tay vào "mcpServers": "personal-brain": ${JSON.stringify(entry)}`); }
     }
     if (ok) {
@@ -214,7 +216,7 @@ if (!flag('--no-mcp') && !flag('--no-desktop')) {
     const entry = { command: process.execPath, args: ['--no-warnings', join(DIR, 'mcp.mjs')] };
     let cfg = {}, ok = true;
     if (existsSync(file)) {
-      try { cfg = JSON.parse(readFileSync(file, 'utf8')); }
+      try { cfg = readConfig(file); }
       catch { ok = false; info(`⚠ ${file} JSON lỗi — bỏ qua. Thêm tay vào "mcpServers": "personal-brain": ${JSON.stringify(entry)}`); }
     }
     if (ok) {
