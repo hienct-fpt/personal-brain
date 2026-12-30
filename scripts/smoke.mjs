@@ -15,6 +15,10 @@ const i = argv.indexOf('--port');
 const port = Number(i >= 0 ? argv[i + 1] : 4399);
 const keep = argv.includes('--keep');
 const base = `http://127.0.0.1:${port}`;
+// Every request in this file uses its own connection. The server ingests synchronously on start; when its event loop
+// frees up, an expired keep-alive timer can close a reused socket before the waiting request is read → ECONNRESET.
+// No retries: with fresh connections a reset is a real failure (and repeating a POST could run it twice).
+const fetch = (url, opt = {}) => globalThis.fetch(url, { ...opt, headers: { ...opt.headers, connection: 'close' } });
 
 try { await fetch(`${base}/api/status`, { signal: AbortSignal.timeout(500) }); console.error(`✗ Cổng ${port} đang bận — dùng --port <n>`); process.exit(1); } catch {}
 
@@ -31,14 +35,10 @@ let fails = 0;
 const ok = (name, cond, extra = '') => { console.log(`${cond ? '✓' : '✗'} ${name}${extra ? ` — ${extra}` : ''}`); if (!cond) fails++; };
 let exited = null;
 srv.on('exit', (code, sig) => { exited = `${code ?? ''}${sig ? ` ${sig}` : ''}`; });
-// The server ingests synchronously on start, blocking its event loop; a keep-alive socket it closes meanwhile can
-// reset the next request that reuses it (ECONNRESET). That is a client-side race, not a server failure: retry once
-// while the server is still alive. Anything else (or a second failure) aborts with the server log.
-const getJson = async (p, retried = false) => {
+const getJson = async (p) => {
   try { const r = await fetch(base + p); return { status: r.status, body: await r.json().catch(() => null) }; }
   catch (e) {
     const code = e.cause?.code ?? e.message;
-    if (!retried && exited == null && code === 'ECONNRESET') { console.log(`- GET ${p} → ECONNRESET (server vẫn chạy), thử lại`); return getJson(p, true); }
     console.error(`✗ GET ${p} → ${code}${exited != null ? ` (server đã thoát: ${exited})` : ''}
 --- log server ---
 ${log.slice(-4000)}`); process.exit(1);
@@ -112,7 +112,7 @@ ok('GET /api/kit', kitApi.status === 200 && kitApi.body?.length >= 9 && kitApi.b
       classList: { toggle() {}, add() {}, remove() {} }, querySelectorAll: () => [], addEventListener() {}, setAttribute() {}, getAttribute: () => '', showModal() {}, close() {} });
     const el = (sel) => els.get(sel) ?? (els.set(sel, { ...mk(), querySelector: el }), els.get(sel));
     const ctx = vm.createContext({ document: { querySelector: el, querySelectorAll: () => [], documentElement: { lang: '' } }, location: { hash: '', reload() {} },
-      fetch: async (p, o) => { const u = p.startsWith('/') ? base + p : p; try { return await fetch(u, o); } catch { await new Promise((r) => setTimeout(r, 300)); return fetch(u, o); } }, console, setInterval: () => 0, clearTimeout() {}, setTimeout: () => 0, addEventListener() {}, innerWidth: 1200,
+      fetch: async (p, o) => { const u = p.startsWith('/') ? base + p : p; return fetch(u, o); }, console, setInterval: () => 0, clearTimeout() {}, setTimeout: () => 0, addEventListener() {}, innerWidth: 1200,
       getComputedStyle: () => ({ getPropertyValue: () => "" }), alert() {}, confirm: () => false, URL });
     vm.runInContext(script.replace('__LANG__', lang).replace('__I18N__', () => JSON.stringify(dictFor(lang))), ctx);
     const pages = ['#/projects', '#/usage', '#/tips', '#/extensions', '#/settings', '#/search/test', ...(name ? [`#/projects/${encodeURIComponent(name)}`] : [])];
