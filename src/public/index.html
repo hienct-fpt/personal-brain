@@ -12,6 +12,7 @@
   --accent: #F37021; --link: #034EA2; --grid: #e7e6e1;
   --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a; --series-4: #eda100; --series-5: #e87ba4; --series-6: #008300; --series-7: #6250d6; --series-8: #e34948; --series-other: #a3a29c;
   --seq: #2a78d6; --good: #1f8a4c; --warn: #b26b00;
+  --tool-claude: #a8431f; --tool-claude-ink: #ffffff; --tool-cowork: #cc7a48; --tool-cowork-ink: #1f0d04; --tool-copilot: #3b3f45; --tool-copilot-ink: #ffffff; --tool-antigravity: #1f5fbf; --tool-antigravity-ink: #ffffff; --tool-kiro: #6d3fc4; --tool-kiro-ink: #ffffff;
   font-family: "Segoe UI", system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
@@ -22,6 +23,7 @@
     --link: #6aa6f0; --grid: #2c2c29;
     --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --series-4: #c98500; --series-5: #d55181; --series-6: #008300; --series-7: #9085e9; --series-8: #e66767; --series-other: #6d6c66;
     --seq: #3987e5; --good: #4cc27f; --warn: #e0a030;
+    --tool-claude: #e0835b; --tool-claude-ink: #1f0d04; --tool-cowork: #f3c6a8; --tool-cowork-ink: #1f0d04; --tool-copilot: #c9ccd1; --tool-copilot-ink: #16181b; --tool-antigravity: #6fa5f2; --tool-antigravity-ink: #081a33; --tool-kiro: #ab8ff2; --tool-kiro-ink: #1a0b38;
   }
 }
 * { box-sizing: border-box; }
@@ -72,6 +74,12 @@ svg .lbl { fill: var(--text-primary); }
 .pitem .m { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
 .pitem .last { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .badge { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 10px; background: var(--surface-2); color: var(--text-secondary); margin-left: 4px; }
+.ticon { font-style: normal; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 15px; border-radius: 4px; margin-right: 5px; font-size: 9.5px; font-weight: 700; line-height: 1; vertical-align: 1px; background: var(--series-other); color: #0b0b0b; }
+.ticon.t-claude { background: var(--tool-claude); color: var(--tool-claude-ink); }
+.ticon.t-cowork { background: var(--tool-cowork); color: var(--tool-cowork-ink); }
+.ticon.t-copilot { background: var(--tool-copilot); color: var(--tool-copilot-ink); }
+.ticon.t-antigravity { background: var(--tool-antigravity); color: var(--tool-antigravity-ink); }
+.ticon.t-kiro { background: var(--tool-kiro); color: var(--tool-kiro-ink); }
 .tools { overflow-x: auto; }
 .trow { display: grid; grid-template-columns: 170px minmax(80px, 1fr) 70px 70px 150px 100px; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--grid); min-width: 640px; font-size: 13px; }
 .trow.head { color: var(--text-secondary); font-weight: 600; font-size: 12px; }
@@ -215,13 +223,16 @@ const dt = (ms) => ms ? new Date(ms).toLocaleString('sv-SE').slice(0, 16) : '—
 const ago = (ms) => { if (!ms) return '—'; const d = (Date.now() - ms) / 864e5; return d < 1 ? t('hôm nay') : d < 2 ? t('hôm qua') : `${Math.floor(d)} ${t('ngày trước')}`; };
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const shortModel = (m) => m.replace(/^claude-/, '').replace(/^copilot\/(claude-)?/, 'copilot · ').replace(/^antigravity\//, '').replace(/-(?:low|medium|high)$/i, '');
-// Session source (NULL = Claude Code) → small badge
+// Session source (NULL = Claude Code) → small badge with the tool's icon
 const SOURCES = { claude: 'Claude Code', cowork: 'Cowork', 'copilot-cli': 'Copilot CLI', 'copilot-vscode': 'Copilot VS Code', antigravity: 'Antigravity', 'antigravity-ide': 'Antigravity IDE', 'antigravity-cli': 'Antigravity CLI', kiro: 'Kiro' };
-const srcBadge = (s) => (s.source ? ` <span class="badge" title="${t('Nguồn:')} ${SOURCES[s.source] ?? esc(s.source)}">${SOURCES[s.source] ?? esc(s.source)}</span>` : '');
+const srcBadge = (s) => { const src = s.source ?? 'claude', name = esc(SOURCES[src] ?? src); return ` <span class="badge" title="${t('Nguồn:')} ${name}">${toolIcon(src)}${name}</span>`; };
 
 // AI tool = product; one tool can have several sources (CLI, IDE, …)
 const TOOLS = { claude: 'Claude Code', cowork: 'Claude Cowork', copilot: 'GitHub Copilot', antigravity: 'Antigravity', kiro: 'Kiro' };
 const toolOf = (source) => Object.keys(TOOLS).find((k) => source === k || source.startsWith(k + '-')) ?? source;
+// Letters + own color per tool (not the vendors' logos); always shown next to the name, so hidden from screen readers.
+const TOOL_ABBR = { claude: 'CC', cowork: 'CW', copilot: 'GH', antigravity: 'AG', kiro: 'K' };
+const toolIcon = (source) => { const id = toolOf(source), known = TOOL_ABBR[id]; return `<i class="ticon${known ? ` t-${id}` : ''}" aria-hidden="true">${known ?? esc(id.slice(0, 2).toUpperCase())}</i>`; };
 function groupTools(rows) {
   const out = new Map();
   for (const r of rows) {
@@ -234,7 +245,7 @@ function groupTools(rows) {
 }
 // Badges "which AI tools were used here", most prompts first. rows: [{source, sessions, prompts}]
 const toolBadges = (rows) => groupTools(rows).sort((a, b) => b.prompts - a.prompts || b.sessions - a.sessions)
-  .map((g) => `<span class="badge" title="${esc(`${g.label}: ${g.prompts} prompt · ${g.sessions} session`)}">${esc(g.label)}</span>`).join('');
+  .map((g) => `<span class="badge" title="${esc(`${g.label}: ${g.prompts} prompt · ${g.sessions} session`)}">${toolIcon(g.id)}${esc(g.label)}</span>`).join('');
 
 // Model → color: one hue per family (Opus, Sonnet, …), one shade per version — a version bump stays in the family's hue.
 // Newest version = strongest shade, older ones fade toward the background. Based on the server's all-time list
@@ -367,7 +378,7 @@ let toolMetric = 'prompts';
 function drawTools(el, rows) {
   const by = (a, b) => b[toolMetric] - a[toolMetric] || b.last_used - a.last_used;
   const list = groupTools(rows).sort(by), max = Math.max(...list.map((g) => g[toolMetric]), 1e-9);
-  const row = (g, label, cls = '') => `<div class="trow ${cls} ${g.sessions ? '' : 'idle'}"><div>${esc(label)}</div>
+  const row = (g, label, cls = '') => `<div class="trow ${cls} ${g.sessions ? '' : 'idle'}"><div>${toolIcon(g.source ?? g.id)}${esc(label)}</div>
     <div>${g[toolMetric] > 0 ? `<div class="bar" style="width:${Math.max(0.5, (g[toolMetric] / max) * 100)}%"></div>` : ''}</div>
     <div class="n">${g.sessions ? g.prompts.toLocaleString('en-US') : '—'}</div><div class="n">${g.sessions ? g.sessions.toLocaleString('en-US') : '—'}</div>
     <div class="n">${g.sessions ? usd(g.cost) : '—'}${g.est ? t(' <span class="badge" title="Một phần hoặc toàn bộ là ước tính">ước</span>') : ''}${g.credits ? `<br><span class="muted">${g.credits.toFixed(2)} credits</span>` : ''}</div>
