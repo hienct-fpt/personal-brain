@@ -68,6 +68,13 @@ function usage(days) {
     bySource: all(`SELECT COALESCE(source, 'claude') source, COUNT(*) sessions, COALESCE(SUM(n_prompts),0) prompts,
       COALESCE(SUM(cost_usd),0) cost, SUM((SELECT SUM(credits) FROM usage u WHERE u.session_id = sessions.id)) credits
       FROM sessions WHERE ended_at >= ? GROUP BY 1 ORDER BY cost DESC`, sinceMs(days)),
+    // every AI tool ever used: numbers inside the period, last use over all time (tools idle in the period stay listed)
+    tools: all(`WITH p(since) AS (SELECT ?) SELECT COALESCE(s.source, 'claude') source, SUM(s.ended_at >= p.since) sessions,
+      SUM(CASE WHEN s.ended_at >= p.since THEN s.n_prompts ELSE 0 END) prompts, SUM(CASE WHEN s.ended_at >= p.since THEN s.cost_usd ELSE 0 END) cost,
+      SUM(CASE WHEN s.ended_at >= p.since THEN c.credits END) credits, SUM(s.ended_at >= p.since AND s.cost_source IN ('estimated', 'kiro')) est,
+      MAX(s.ended_at) last_used
+      FROM p CROSS JOIN sessions s LEFT JOIN (SELECT session_id, SUM(credits) credits FROM usage WHERE credits IS NOT NULL GROUP BY session_id) c ON c.session_id = s.id
+      GROUP BY 1`, sinceMs(days)),
     kiroUsdPerCredit: loadConfig().kiroUsdPerCredit,
     byHour: all(`SELECT CAST(strftime('%H', ts/1000, 'unixepoch', 'localtime') AS INTEGER) hour, SUM(cost_usd) cost, COUNT(*) calls
       FROM usage WHERE day >= ? GROUP BY hour`, d),
@@ -115,7 +122,11 @@ function projects() {
     act.get(r.project)[r.day] = r.prompts;
   }
   const cost30 = new Map(all('SELECT project, SUM(cost_usd) c FROM usage WHERE day >= ? GROUP BY project', localDay(sinceMs(30))).map((r) => [r.project, r.c]));
+  const tools = new Map();
+  for (const { project, ...x } of all(`SELECT project, COALESCE(source, 'claude') source, COUNT(*) sessions, COALESCE(SUM(n_prompts),0) prompts
+    FROM sessions GROUP BY 1, 2`)) tools.set(project, [...(tools.get(project) ?? []), x]);
   for (const r of rows) {
+    r.tools = tools.get(r.project) ?? [];
     r.last_active = r.last_session ?? null;
     r.first_active = r.first_session ?? null;
     r.status = statusOf(r.last_active);
