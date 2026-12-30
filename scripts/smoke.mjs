@@ -236,6 +236,21 @@ ok('GET /api/skills', skApi.status === 200 && Array.isArray(skApi.body?.skills) 
   rmSync(tmp, { recursive: true, force: true });
 }
 
+// Installer (dry run, throwaway home): an empty config file of another app = no config yet; broken JSON is still left alone.
+{
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const home = mkdtempSync(join(tmpdir(), 'pb-install-'));
+  const put = (text, ...p) => { const f = join(home, ...p); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text); return f; };
+  const settings = put('', '.claude', 'settings.json'), agy = put('', '.gemini', 'config', 'mcp_config.json'), copilot = put('{ broken', '.copilot', 'mcp-config.json');
+  const r = spawnSync(process.execPath, ['--no-warnings', join(root, 'scripts', 'install.mjs'), '--dry-run', '--no-ingest', '--no-shim', '--dir', join(home, 'app')], { encoding: 'utf8', timeout: 60000,
+    env: { ...process.env, HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local') } });
+  const lineOf = (f) => r.stdout.split('\n').find((l) => l.includes(f)) ?? '';
+  ok('install: file cấu hình rỗng → vẫn đăng ký', r.status === 0 && lineOf(agy).includes('sẽ đăng ký') && r.stdout.includes('hook SessionEnd →'), r.status === 0 ? '' : (r.stderr || r.stdout).trim().slice(-200));
+  ok('install: JSON lỗi → bỏ qua, dry-run không ghi gì', lineOf(copilot).includes('bỏ qua') && readFileSync(copilot, 'utf8') === '{ broken' && readFileSync(agy, 'utf8') === '' && readFileSync(settings, 'utf8') === '');
+  rmSync(home, { recursive: true, force: true });
+}
+
 // Lines added per Edit/Write call, split code / doc / other by file extension.
 {
   const { fileKind, addedLines } = await import('../src/ingest/ingest.mjs');
